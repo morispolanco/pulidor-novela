@@ -97,6 +97,25 @@ interface RawCompletionResult {
   content: string;
   reasoning: string;
   finishReason: string | null;
+  providerError?: string;
+}
+
+function extractTextFromContentField(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    let out = "";
+    for (const part of value) {
+      if (typeof part === "string") {
+        out += part;
+      } else if (part && typeof part === "object") {
+        const rec = part as Record<string, unknown>;
+        if (typeof rec.text === "string") out += rec.text;
+        else if (typeof rec.content === "string") out += rec.content;
+      }
+    }
+    return out;
+  }
+  return "";
 }
 
 function extractReasoningDetails(details: unknown): string {
@@ -114,7 +133,12 @@ function extractReasoningDetails(details: unknown): string {
 
 function parseSseLine(
   rawLine: string,
-  acc: { content: string; reasoning: string; finishReason: string | null }
+  acc: {
+    content: string;
+    reasoning: string;
+    finishReason: string | null;
+    providerError?: string;
+  }
 ): void {
   const line = rawLine.trim();
   if (!line || line.startsWith(":") || !line.startsWith("data:")) return;
@@ -123,12 +147,26 @@ function parseSseLine(
 
   try {
     const parsed = JSON.parse(dataStr);
+
+    // OpenRouter puede enviar errores embebidos dentro de un flujo HTTP 200
+    if (parsed?.error) {
+      const errMsg =
+        typeof parsed.error === "string"
+          ? parsed.error
+          : parsed.error.message || JSON.stringify(parsed.error);
+      acc.providerError = String(errMsg).slice(0, 220);
+      return;
+    }
+
     const choice = parsed?.choices?.[0];
     if (!choice) return;
     const delta = choice.delta ?? choice.message ?? {};
-    if (typeof delta.content === "string") {
-      acc.content += delta.content;
+
+    const chunkText = extractTextFromContentField(delta.content);
+    if (chunkText) {
+      acc.content += chunkText;
     }
+
     if (typeof delta.reasoning === "string") {
       acc.reasoning += delta.reasoning;
     } else if (typeof delta.reasoning_content === "string") {
@@ -136,6 +174,7 @@ function parseSseLine(
     } else if (Array.isArray(delta.reasoning_details)) {
       acc.reasoning += extractReasoningDetails(delta.reasoning_details);
     }
+
     if (typeof choice.finish_reason === "string") {
       acc.finishReason = choice.finish_reason;
     }
@@ -153,10 +192,15 @@ async function consumeOpenRouterResponse(
     const reader = res.body.getReader();
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
-    const acc = {
+    const acc: {
+      content: string;
+      reasoning: string;
+      finishReason: string | null;
+      providerError?: string;
+    } = {
       content: "",
       reasoning: "",
-      finishReason: null as string | null,
+      finishReason: null,
     };
 
     while (true) {
@@ -172,7 +216,6 @@ async function consumeOpenRouterResponse(
       }
     }
 
-    // Procesar cualquier línea residual al cerrar el stream
     if (buffer.trim()) {
       parseSseLine(buffer, acc);
     }
@@ -181,6 +224,7 @@ async function consumeOpenRouterResponse(
       content: acc.content.trim(),
       reasoning: acc.reasoning.trim(),
       finishReason: acc.finishReason,
+      providerError: acc.providerError,
     };
   }
 
@@ -190,12 +234,16 @@ async function consumeOpenRouterResponse(
     return { content: "", reasoning: "", finishReason: null };
   }
 
-  // Algunos proveedores devuelven líneas SSE aunque el Content-Type no lo indique
   if (textBody.includes("data: {")) {
-    const acc = {
+    const acc: {
+      content: string;
+      reasoning: string;
+      finishReason: string | null;
+      providerError?: string;
+    } = {
       content: "",
       reasoning: "",
-      finishReason: null as string | null,
+      finishReason: null,
     };
     for (const line of textBody.split("\n")) {
       parseSseLine(line, acc);
@@ -204,13 +252,27 @@ async function consumeOpenRouterResponse(
       content: acc.content.trim(),
       reasoning: acc.reasoning.trim(),
       finishReason: acc.finishReason,
+      providerError: acc.providerError,
     };
   }
 
   const json = JSON.parse(textBody);
+  if (json?.error) {
+    const errMsg =
+      typeof json.error === "string"
+        ? json.error
+        : json.error.message || JSON.stringify(json.error);
+    return {
+      content: "",
+      reasoning: "",
+      finishReason: null,
+      providerError: String(errMsg).slice(0, 220),
+    };
+  }
+
   const choice = json?.choices?.[0];
   const msg = choice?.message ?? {};
-  const content = typeof msg.content === "string" ? msg.content.trim() : "";
+  const content = extractTextFromContentField(msg.content).trim();
   const reasoning =
     typeof msg.reasoning === "string"
       ? msg.reasoning.trim()
@@ -232,9 +294,7 @@ function stripThinkBlocks(raw: string): string {
 
 function repairCommonJsonIssues(candidate: string): string {
   let s = candidate.trim();
-  // Quitar comas colgantes antes de } o ]
   s = s.replace(/,\s*([}\]])/g, "$1");
-  // Reemplazar saltos de línea literales dentro de cadenas por espacios
   let inString = false;
   let escaped = false;
   let result = "";
@@ -271,7 +331,6 @@ function tryParseJson(candidate: string): Record<string, unknown> | null {
       return parsed as Record<string, unknown>;
     }
   } catch {
-    // Intentar reparación de comas colgantes y saltos de línea literales
     try {
       const repaired = repairCommonJsonIssues(candidate);
       const parsed = JSON.parse(repaired);
@@ -285,15 +344,10 @@ function tryParseJson(candidate: string): Record<string, unknown> | null {
   return null;
 }
 
-/**
- * Extrae el primer objeto JSON válido desde una respuesta que puede contener
- * bloques <think>, cercas markdown ```json, texto previo/posterior o llaves en razonamiento.
- */
 export function extractJsonObject(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   const cleaned = stripThinkBlocks(raw);
 
-  // 1. Buscar bloques ```json ... ``` o ``` ... ```
   const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
   let fenceMatch: RegExpExecArray | null;
   while ((fenceMatch = fenceRegex.exec(cleaned)) !== null) {
@@ -301,11 +355,9 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
     if (parsed) return parsed;
   }
 
-  // 2. Intento directo sobre la cadena limpia
   const direct = tryParseJson(cleaned);
   if (direct) return direct;
 
-  // 3. Escaneo de objetos balanceados { ... } (empezando desde los más externos)
   const candidates: string[] = [];
   let depth = 0;
   let startIdx = -1;
@@ -340,7 +392,6 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
     }
   }
 
-  // Preferir el candidato más largo o que contenga "diagnosis" / "proposals"
   candidates.sort((a, b) => {
     const scoreA =
       (a.includes("proposals") ? 2 : 0) + (a.includes("diagnosis") ? 1 : 0);
@@ -355,7 +406,6 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
     if (parsed) return parsed;
   }
 
-  // 4. Último recurso: primer '{' hasta último '}'
   const first = cleaned.indexOf("{");
   const last = cleaned.lastIndexOf("}");
   if (first !== -1 && last > first) {
@@ -366,15 +416,37 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+interface CallOptions {
+  maxTokens: number;
+  stream: boolean;
+  disableReasoning?: boolean;
+}
+
 async function callOpenRouterOnce(
   apiKey: string,
   model: string,
   userPrompt: string,
-  maxTokens: number,
-  stream: boolean
+  options: CallOptions
 ): Promise<RawCompletionResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45_000);
+
+  const requestBody: Record<string, unknown> = {
+    model,
+    stream: options.stream,
+    temperature: 0.3,
+    max_tokens: options.maxTokens,
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT_MANUAL_V1 },
+      { role: "user", content: userPrompt },
+    ],
+  };
+
+  // En modelos con razonamiento activado por defecto (p. ej. Nemotron 3.5 Super VL y Gemma 4 31B),
+  // desactivar el razonamiento evita que agoten max_tokens pensando y devuelvan content vacío.
+  if (options.disableReasoning) {
+    requestBody.reasoning = { enabled: false };
+  }
 
   try {
     const response = await fetch(OPENROUTER_URL, {
@@ -387,16 +459,7 @@ async function callOpenRouterOnce(
         "HTTP-Referer": "https://pulidor-de-novela.vercel.app",
         "X-Title": "Pulidor de novela - Narrativa de deslinde",
       },
-      body: JSON.stringify({
-        model,
-        stream,
-        temperature: 0.3,
-        max_tokens: maxTokens,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT_MANUAL_V1 },
-          { role: "user", content: userPrompt },
-        ],
-      }),
+      body: JSON.stringify(requestBody),
     });
 
     if (!response.ok) {
@@ -423,9 +486,8 @@ function buildResponseFromProse(
     .replace(/\s*```$/i, "")
     .trim();
 
-  if (cleaned.length < 30) return null;
+  if (cleaned.length < 25) return null;
 
-  // Extraer una posible propuesta entre comillas angulares si es suficientemente larga
   const angularMatches = Array.from(cleaned.matchAll(/«([^»]{20,})»/g)).map(
     (m) => m[1].trim()
   );
@@ -485,21 +547,48 @@ export async function analyzeWithOpenRouterOrLocal(
   });
 
   try {
-    // 1. Primer intento en streaming SSE con presupuesto holgado para modelos de razonamiento
-    let raw = await callOpenRouterOnce(apiKey, safeModel, userPrompt, 2400, true);
+    // 1. Primer intento: streaming SSE con reasoning desactivado para respuesta directa en content
+    let raw: RawCompletionResult;
+    try {
+      raw = await callOpenRouterOnce(apiKey, safeModel, userPrompt, {
+        maxTokens: 2048,
+        stream: true,
+        disableReasoning: true,
+      });
+    } catch (firstErr) {
+      // Si el modelo rechaza el parámetro reasoning (p. ej. HTTP 400), reintentar sin él
+      const msg = firstErr instanceof Error ? firstErr.message : "";
+      if (msg.includes("HTTP 400")) {
+        raw = await callOpenRouterOnce(apiKey, safeModel, userPrompt, {
+          maxTokens: 4096,
+          stream: false,
+          disableReasoning: false,
+        });
+      } else {
+        throw firstErr;
+      }
+    }
+
+    if (raw.providerError) {
+      throw new Error(`Proveedor OpenRouter: ${raw.providerError}`);
+    }
+
     let parsed =
       extractJsonObject(raw.content) ?? extractJsonObject(raw.reasoning);
 
-    // 2. Reintento sin streaming y con mayor max_tokens si el razonamiento truncó o no emitió JSON válido
+    // 2. Segundo intento si aún no hubo JSON válido: sin streaming y mayor presupuesto de tokens
     if (!parsed) {
       const retryPrompt = `${userPrompt}\n\nDevuelve únicamente el objeto JSON válido (sin texto adicional ni cercas markdown).`;
-      const retryRaw = await callOpenRouterOnce(
-        apiKey,
-        safeModel,
-        retryPrompt,
-        4096,
-        false
-      );
+      const retryRaw = await callOpenRouterOnce(apiKey, safeModel, retryPrompt, {
+        maxTokens: 4096,
+        stream: false,
+        disableReasoning: false,
+      });
+
+      if (retryRaw.providerError) {
+        throw new Error(`Proveedor OpenRouter: ${retryRaw.providerError}`);
+      }
+
       const retryParsed =
         extractJsonObject(retryRaw.content) ??
         extractJsonObject(retryRaw.reasoning);
@@ -513,9 +602,9 @@ export async function analyzeWithOpenRouterOrLocal(
     }
 
     if (!parsed) {
-      // 3. Si el modelo respondió en español útil (aunque sin JSON estricto), aprovechar su respuesta
+      // 3. Aprovechar respuesta en prosa si el modelo respondió en texto útil
       const proseFallback = buildResponseFromProse(
-        raw.content,
+        raw.content || raw.reasoning,
         safeModel,
         params,
         localBaseline
@@ -523,7 +612,9 @@ export async function analyzeWithOpenRouterOrLocal(
       if (proseFallback) {
         return proseFallback;
       }
-      throw new Error("El modelo no devolvió contenido editorial interpretable.");
+      throw new Error(
+        `Respuesta vacía del modelo (finish_reason: ${raw.finishReason ?? "desconocido"}, content: ${raw.content.length} chars, reasoning: ${raw.reasoning.length} chars).`
+      );
     }
 
     const findingsRaw = Array.isArray(parsed.findings) ? parsed.findings : [];
