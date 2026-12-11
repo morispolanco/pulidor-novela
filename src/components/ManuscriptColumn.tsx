@@ -1,0 +1,437 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  Undo2,
+  Highlighter,
+  FileEdit,
+  Sparkles,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import type { HighlightItem } from "@/types/editorial";
+import { FloatingToolbar, type FloatingAction } from "@/components/FloatingToolbar";
+
+interface PendingSelection {
+  paragraphIndex: number;
+  start: number;
+  end: number;
+  text: string;
+  top: number;
+  left: number;
+}
+
+interface ManuscriptColumnProps {
+  title: string;
+  paragraphs: string[];
+  highlights: HighlightItem[];
+  activeHighlightId: string | null;
+  lastParagraphIndex: number;
+  wordCount: number;
+  appliedCount: number;
+  undoCount: number;
+  editorMode: "highlight" | "edit";
+  onChangeTitle: (nextTitle: string) => void;
+  onChangeEditorMode: (mode: "highlight" | "edit") => void;
+  onUndo: () => void;
+  onLoadSample: () => void;
+  onSelectHighlight: (highlight: HighlightItem) => void;
+  onSelectionAction: (
+    selection: { paragraphIndex: number; start: number; end: number; text: string },
+    action: FloatingAction
+  ) => void;
+  onUpdateParagraph: (index: number, nextText: string) => void;
+  onAddParagraph: () => void;
+  onDeleteParagraph: (index: number) => void;
+  onFocusParagraph: (index: number) => void;
+}
+
+interface TextSegment {
+  text: string;
+  highlight?: HighlightItem;
+}
+
+function buildParagraphSegments(
+  paragraphText: string,
+  paragraphHighlights: HighlightItem[]
+): TextSegment[] {
+  if (paragraphHighlights.length === 0) {
+    return [{ text: paragraphText }];
+  }
+
+  const sorted = [...paragraphHighlights]
+    .filter((h) => h.end > h.start && h.start < paragraphText.length)
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+
+  const segments: TextSegment[] = [];
+  let cursor = 0;
+
+  for (const h of sorted) {
+    const start = Math.max(0, Math.min(h.start, paragraphText.length));
+    const end = Math.max(start, Math.min(h.end, paragraphText.length));
+    if (start < cursor) continue; // Evitar solapamiento visual
+
+    if (start > cursor) {
+      segments.push({ text: paragraphText.slice(cursor, start) });
+    }
+    segments.push({
+      text: paragraphText.slice(start, end),
+      highlight: h,
+    });
+    cursor = end;
+  }
+
+  if (cursor < paragraphText.length) {
+    segments.push({ text: paragraphText.slice(cursor) });
+  }
+
+  return segments;
+}
+
+function getCharacterOffsetWithin(container: Node, targetNode: Node, offset: number): number {
+  const range = document.createRange();
+  range.selectNodeContents(container);
+  range.setEnd(targetNode, offset);
+  return range.toString().length;
+}
+
+export function ManuscriptColumn({
+  title,
+  paragraphs,
+  highlights,
+  activeHighlightId,
+  lastParagraphIndex,
+  wordCount,
+  appliedCount,
+  undoCount,
+  editorMode,
+  onChangeTitle,
+  onChangeEditorMode,
+  onUndo,
+  onLoadSample,
+  onSelectHighlight,
+  onSelectionAction,
+  onUpdateParagraph,
+  onAddParagraph,
+  onDeleteParagraph,
+  onFocusParagraph,
+}: ManuscriptColumnProps) {
+  const [pendingSelection, setPendingSelection] =
+    useState<PendingSelection | null>(null);
+  const paragraphRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const didInitialScrollRef = useRef(false);
+
+  // Restaurar la posición del último párrafo consultado al cargar la novela
+  useEffect(() => {
+    if (didInitialScrollRef.current) return;
+    if (lastParagraphIndex > 0) {
+      const el = paragraphRefs.current.get(lastParagraphIndex);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        didInitialScrollRef.current = true;
+      }
+    }
+  }, [lastParagraphIndex, paragraphs.length]);
+
+  useEffect(() => {
+    function handleClear() {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setPendingSelection(null);
+      }
+    }
+    document.addEventListener("selectionchange", handleClear);
+    return () => document.removeEventListener("selectionchange", handleClear);
+  }, []);
+
+  function handleParagraphMouseUp(paragraphIndex: number) {
+    if (editorMode !== "highlight") return;
+
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setPendingSelection(null);
+      return;
+    }
+
+    const container = paragraphRefs.current.get(paragraphIndex);
+    if (!container) return;
+
+    const range = sel.getRangeAt(0);
+    if (
+      !container.contains(range.startContainer) ||
+      !container.contains(range.endContainer)
+    ) {
+      setPendingSelection(null);
+      return;
+    }
+
+    const rawStart = getCharacterOffsetWithin(
+      container,
+      range.startContainer,
+      range.startOffset
+    );
+    const rawEnd = getCharacterOffsetWithin(
+      container,
+      range.endContainer,
+      range.endOffset
+    );
+
+    const paragraphText = paragraphs[paragraphIndex] ?? "";
+    let start = Math.max(0, Math.min(rawStart, rawEnd));
+    let end = Math.min(paragraphText.length, Math.max(rawStart, rawEnd));
+
+    // Recortar espacios en los extremos de la selección
+    while (start < end && /\s/.test(paragraphText[start])) start++;
+    while (end > start && /\s/.test(paragraphText[end - 1])) end--;
+
+    const selectedText = paragraphText.slice(start, end);
+    if (selectedText.length < 2) {
+      setPendingSelection(null);
+      return;
+    }
+
+    const rect = range.getBoundingClientRect();
+    const clampedLeft = Math.max(
+      170,
+      Math.min(window.innerWidth - 170, rect.left + rect.width / 2)
+    );
+    const clampedTop = Math.max(64, rect.top - 10);
+
+    onFocusParagraph(paragraphIndex);
+    setPendingSelection({
+      paragraphIndex,
+      start,
+      end,
+      text: selectedText,
+      top: clampedTop,
+      left: clampedLeft,
+    });
+  }
+
+  function handleToolbarAction(action: FloatingAction) {
+    if (!pendingSelection) return;
+    const { paragraphIndex, start, end, text } = pendingSelection;
+    window.getSelection()?.removeAllRanges();
+    setPendingSelection(null);
+    onSelectionAction({ paragraphIndex, start, end, text }, action);
+  }
+
+  return (
+    <section className="lg:col-span-7">
+      <div className="rounded-2xl border border-piedra bg-hoja shadow-hoja">
+        {/* Cabecera del manuscrito */}
+        <div className="border-b border-piedra px-5 py-4 sm:px-7">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => onChangeTitle(e.target.value)}
+            aria-label="Título del manuscrito"
+            placeholder="Título del manuscrito…"
+            className="manuscript-serif w-full bg-transparent text-xl font-semibold tracking-tight text-tinta outline-none placeholder:text-tinta/35 sm:text-2xl"
+          />
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
+            {/* Estadísticas en vivo */}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-tinta/65">
+              <span className="rounded-full border border-piedra bg-pergamino/70 px-2.5 py-0.5 font-medium text-tinta">
+                {wordCount} palabras
+              </span>
+              <span className="rounded-full border border-piedra bg-pergamino/70 px-2.5 py-0.5">
+                {paragraphs.length} párrafos
+              </span>
+              <span className="rounded-full border border-emerald-200 bg-salvia/75 px-2.5 py-0.5 font-medium text-emerald-900">
+                {appliedCount} mejoras aplicadas
+              </span>
+            </div>
+
+            {/* Controles del manuscrito */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={undoCount === 0}
+                className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-white px-2.5 py-1.5 text-xs font-medium text-tinta transition hover:bg-pergamino disabled:cursor-not-allowed disabled:opacity-45"
+                title="Deshacer último cambio"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>Deshacer</span>
+                {undoCount > 0 && (
+                  <span className="text-[10px] text-tinta/55">({undoCount})</span>
+                )}
+              </button>
+
+              <div className="inline-flex rounded-lg border border-piedra bg-pergamino p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSelection(null);
+                    onChangeEditorMode("highlight");
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    editorMode === "highlight"
+                      ? "bg-hoja text-tinta shadow-sm"
+                      : "text-tinta/65 hover:text-tinta"
+                  }`}
+                >
+                  <Highlighter className="h-3.5 w-3.5 text-violeta" />
+                  Subrayar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSelection(null);
+                    onChangeEditorMode("edit");
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    editorMode === "edit"
+                      ? "bg-hoja text-tinta shadow-sm"
+                      : "text-tinta/65 hover:text-tinta"
+                  }`}
+                >
+                  <FileEdit className="h-3.5 w-3.5 text-violeta" />
+                  Editar texto
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLoadSample}
+                className="inline-flex items-center gap-1 rounded-lg border border-violeta/30 bg-violeta/10 px-2.5 py-1.5 text-xs font-medium text-violeta transition hover:bg-violeta/15"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Probar ejemplo
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Ayuda contextual */}
+        <div className="border-b border-piedra/70 bg-pergamino/45 px-5 py-2 text-[11px] text-tinta/65 sm:px-7">
+          {editorMode === "highlight"
+            ? "Modo subrayar: arrastra sobre cualquier frase de un párrafo para abrir la barra editorial, o haz clic en un pasaje marcado."
+            : "Modo editar texto: modifica libremente cada párrafo en serifa; los cambios se sincronizan automáticamente."}
+        </div>
+
+        {/* Cuerpo de párrafos */}
+        <div className="space-y-5 px-5 py-6 sm:px-8 sm:py-7">
+          {paragraphs.map((paragraph, idx) => {
+            const pHighlights = highlights.filter(
+              (h) => h.paragraphIndex === idx
+            );
+            const isLastConsulted = idx === lastParagraphIndex;
+
+            if (editorMode === "edit") {
+              return (
+                <div
+                  key={idx}
+                  className="group relative rounded-xl border border-piedra bg-white p-3 transition focus-within:border-violeta/60"
+                >
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-tinta/45">
+                    <span>Párrafo {idx + 1}</span>
+                    {paragraphs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteParagraph(idx)}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-tinta/45 hover:bg-red-50 hover:text-red-700"
+                        title="Eliminar párrafo"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={Math.max(3, Math.ceil(paragraph.length / 85))}
+                    value={paragraph}
+                    onFocus={() => onFocusParagraph(idx)}
+                    onChange={(e) => onUpdateParagraph(idx, e.target.value)}
+                    placeholder="Escribe el párrafo aquí…"
+                    className="manuscript-serif w-full resize-y bg-transparent text-[17px] leading-[1.8] text-tinta outline-none"
+                  />
+                </div>
+              );
+            }
+
+            const segments = buildParagraphSegments(paragraph, pHighlights);
+
+            return (
+              <div
+                key={idx}
+                className={`group relative rounded-xl border px-4 py-3 transition ${
+                  isLastConsulted
+                    ? "border-violeta/25 bg-white/80"
+                    : "border-transparent hover:border-piedra/80 hover:bg-white/50"
+                }`}
+              >
+                <span className="mb-1 block font-sans text-[10px] font-medium uppercase tracking-wider text-tinta/40">
+                  Párrafo {idx + 1}
+                </span>
+                <p
+                  ref={(el) => {
+                    if (el) paragraphRefs.current.set(idx, el);
+                    else paragraphRefs.current.delete(idx);
+                  }}
+                  onMouseUp={() => handleParagraphMouseUp(idx)}
+                  onClick={() => onFocusParagraph(idx)}
+                  className="manuscript-serif whitespace-pre-wrap text-[17px] leading-[1.85] text-tinta"
+                >
+                  {segments.map((seg, sIdx) => {
+                    if (!seg.highlight) {
+                      return <span key={sIdx}>{seg.text}</span>;
+                    }
+                    const h = seg.highlight;
+                    const isActive = h.id === activeHighlightId;
+                    const colorClass =
+                      h.status === "applied"
+                        ? "bg-salvia text-tinta"
+                        : "bg-ambar text-tinta";
+                    return (
+                      <mark
+                        key={h.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onFocusParagraph(idx);
+                          onSelectHighlight(h);
+                        }}
+                        className={`cursor-pointer rounded px-0.5 py-0.5 transition ${colorClass} ${
+                          isActive
+                            ? "ring-2 ring-violeta ring-offset-1 ring-offset-hoja"
+                            : "hover:brightness-95"
+                        }`}
+                        title={
+                          h.status === "applied"
+                            ? "Mejora aplicada — clic para inspeccionar"
+                            : "Pasaje pendiente — clic para consultar o editar"
+                        }
+                      >
+                        {seg.text}
+                      </mark>
+                    );
+                  })}
+                </p>
+              </div>
+            );
+          })}
+
+          {editorMode === "edit" && (
+            <button
+              type="button"
+              onClick={onAddParagraph}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-piedra px-4 py-2 text-xs font-medium text-tinta/70 transition hover:border-violeta hover:text-violeta"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Añadir párrafo
+            </button>
+          )}
+        </div>
+      </div>
+
+      <FloatingToolbar
+        visible={Boolean(pendingSelection)}
+        top={pendingSelection?.top ?? 0}
+        left={pendingSelection?.left ?? 0}
+        onAction={handleToolbarAction}
+      />
+    </section>
+  );
+}
