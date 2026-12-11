@@ -3,6 +3,9 @@
 import {
   Sparkles,
   BookA,
+  Repeat2,
+  Maximize2,
+  Minimize2,
   PencilLine,
   HelpCircle,
   Highlighter,
@@ -11,6 +14,9 @@ import {
 export type FloatingAction =
   | "estilo"
   | "lexico"
+  | "parafrasis"
+  | "ampliacion"
+  | "reduccion"
   | "editar"
   | "aclaracion"
   | "subrayar";
@@ -38,6 +44,9 @@ export function FloatingToolbar({
   }> = [
     { id: "estilo", label: "Mejorar estilo", icon: Sparkles, accent: true },
     { id: "lexico", label: "Mejora léxica", icon: BookA },
+    { id: "parafrasis", label: "Paráfrasis", icon: Repeat2 },
+    { id: "ampliacion", label: "Ampliación", icon: Maximize2 },
+    { id: "reduccion", label: "Reducción", icon: Minimize2 },
     { id: "editar", label: "Editar frase", icon: PencilLine },
     { id: "aclaracion", label: "Pedir aclaración", icon: HelpCircle },
     { id: "subrayar", label: "Subrayar", icon: Highlighter },
@@ -47,7 +56,7 @@ export function FloatingToolbar({
     <div
       style={{ top, left }}
       onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-40 flex -translate-x-1/2 -translate-y-full flex-wrap items-center gap-1 rounded-xl border border-tinta/15 bg-tinta px-1.5 py-1.5 text-white shadow-flotante"
+      className="fixed z-40 flex max-w-[92vw] -translate-x-1/2 -translate-y-full flex-wrap items-center justify-center gap-1 rounded-xl border border-tinta/15 bg-tinta px-1.5 py-1.5 text-white shadow-flotante sm:max-w-[660px]"
       role="toolbar"
       aria-label="Acciones sobre el pasaje seleccionado"
     >

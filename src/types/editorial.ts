@@ -1,4 +1,18 @@
-export type AnalysisMode = "estilo" | "lexico" | "aclaracion";
+export type AnalysisMode =
+  | "estilo"
+  | "lexico"
+  | "parafrasis"
+  | "ampliacion"
+  | "reduccion"
+  | "escena"
+  | "aclaracion";
+
+export interface SceneBridgeContext {
+  firstIndex: number;
+  secondIndex: number;
+  firstParagraph: string;
+  secondParagraph: string;
+}
 
 export type NarrativeVoice =
   | "tercera_estrecha"

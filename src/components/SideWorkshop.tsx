@@ -16,6 +16,8 @@ import {
   Activity,
   Cpu,
   AlertCircle,
+  Layers,
+  PlusCircle,
 } from "lucide-react";
 import {
   FOCUS_CHIPS,
@@ -26,6 +28,7 @@ import {
   type HighlightItem,
   type NarrativeVoice,
   type NovelVersionRecord,
+  type SceneBridgeContext,
 } from "@/types/editorial";
 import { formatRelativeDate } from "@/lib/text-utils";
 
@@ -36,13 +39,13 @@ interface SideWorkshopProps {
   onChangeTab: (tab: WorkshopTab) => void;
   highlights: HighlightItem[];
   activeHighlight: HighlightItem | null;
+  sceneBridge: SceneBridgeContext | null;
+  onClearSceneBridge: () => void;
   onSelectHighlight: (h: HighlightItem) => void;
   onDeleteHighlight: (id: string) => void;
-  // Edición directa inline
   inlineEditOpen: boolean;
   onSetInlineEditOpen: (open: boolean) => void;
   onApplyDirectEdit: (highlightId: string, editedText: string) => void;
-  // Consulta IA / local
   analysisMode: AnalysisMode;
   onChangeAnalysisMode: (mode: AnalysisMode) => void;
   focusChips: FocusChipId[];
@@ -55,12 +58,40 @@ interface SideWorkshopProps {
   analysisResult: AnalysisResponse | null;
   onRunAnalysis: () => void;
   onApplyProposal: (proposalText: string) => void;
+  onInsertSceneBetween: (sceneText: string) => void;
   onCopyText: (text: string) => void;
-  // Versiones
   versions: NovelVersionRecord[];
   onRestoreVersion: (version: NovelVersionRecord) => void;
   onRequestDeleteVersion: (version: NovelVersionRecord) => void;
   onOpenSaveVersion: () => void;
+}
+
+const MODE_OPTIONS: Array<{ id: AnalysisMode; label: string }> = [
+  { id: "estilo", label: "Estilo" },
+  { id: "lexico", label: "Léxico" },
+  { id: "parafrasis", label: "Paráfrasis" },
+  { id: "ampliacion", label: "Ampliación" },
+  { id: "reduccion", label: "Reducción" },
+  { id: "aclaracion", label: "Aclaración" },
+];
+
+function getInstructionPlaceholder(mode: AnalysisMode): string {
+  switch (mode) {
+    case "escena":
+      return "Ej.: Inserta una pausa tensa con un gesto físico antes de la réplica…";
+    case "parafrasis":
+      return "Ej.: Conserva el sentido exacto con una sintaxis más sobria…";
+    case "ampliacion":
+      return "Ej.: Añade un gesto físico o detalle espacial sin adjetivación vacía…";
+    case "reduccion":
+      return "Ej.: Condensa la frase a la mitad manteniendo la tensión…";
+    case "aclaracion":
+      return "Ej.: ¿Conviene cortar esta oración antes del diálogo?";
+    case "lexico":
+      return "Ej.: Sustituye los calcos y evita repeticiones en el párrafo…";
+    default:
+      return "Ej.: Mantén un tono seco y sin adjetivos emocionales…";
+  }
 }
 
 export function SideWorkshop({
@@ -68,6 +99,8 @@ export function SideWorkshop({
   onChangeTab,
   highlights,
   activeHighlight,
+  sceneBridge,
+  onClearSceneBridge,
   onSelectHighlight,
   onDeleteHighlight,
   inlineEditOpen,
@@ -85,6 +118,7 @@ export function SideWorkshop({
   analysisResult,
   onRunAnalysis,
   onApplyProposal,
+  onInsertSceneBetween,
   onCopyText,
   versions,
   onRestoreVersion,
@@ -136,6 +170,9 @@ export function SideWorkshop({
     onSetInlineEditOpen(false);
   }
 
+  const isSceneMode = Boolean(sceneBridge && analysisMode === "escena");
+  const canRunQuery = Boolean(activeHighlight || isSceneMode);
+
   return (
     <aside className="lg:col-span-5">
       <div className="sticky top-[68px] flex max-h-[calc(100vh-88px)] flex-col overflow-hidden rounded-2xl border border-piedra bg-hoja shadow-hoja">
@@ -176,141 +213,183 @@ export function SideWorkshop({
 
         {/* Contenido con scroll independiente */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          {/* PESTAÑA CONSULTA */}
           {activeTab === "consulta" && (
             <div className="space-y-4">
-              {/* Tarjeta Pasaje subrayado */}
-              <div className="rounded-xl border border-piedra bg-white p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-tinta">
-                      Pasaje subrayado
-                    </span>
-                    {activeHighlight && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          activeHighlight.status === "applied"
-                            ? "bg-salvia text-emerald-900"
-                            : "bg-ambar text-tinta"
-                        }`}
-                      >
-                        {activeHighlight.status === "applied"
-                          ? "Aplicado"
-                          : "Pendiente"}
+              {/* Tarjeta contextual: Escena entre párrafos O Pasaje subrayado */}
+              {isSceneMode && sceneBridge ? (
+                <div className="rounded-xl border border-violeta/35 bg-violeta/[0.04] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Layers className="h-4 w-4 text-violeta" />
+                      <span className="text-xs font-semibold text-tinta">
+                        Escena entre párrafos {sceneBridge.firstIndex + 1} y{" "}
+                        {sceneBridge.secondIndex + 1}
                       </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClearSceneBridge}
+                      className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2 py-0.5 text-[11px] font-medium text-tinta hover:bg-pergamino"
+                    >
+                      <X className="h-3 w-3" />
+                      Salir
+                    </button>
+                  </div>
+
+                  <div className="mt-2.5 space-y-2">
+                    <div className="rounded-lg border border-piedra/80 bg-white p-2">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-tinta/50">
+                        Párrafo {sceneBridge.firstIndex + 1} (anterior)
+                      </span>
+                      <p className="manuscript-serif mt-0.5 line-clamp-2 text-xs text-tinta/85">
+                        «{sceneBridge.firstParagraph}»
+                      </p>
+                    </div>
+
+                    <div className="text-center text-[11px] font-semibold text-violeta">
+                      ↓ Aquí se insertará la escena propuesta ↓
+                    </div>
+
+                    <div className="rounded-lg border border-piedra/80 bg-white p-2">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-tinta/50">
+                        Párrafo {sceneBridge.secondIndex + 1} (siguiente)
+                      </span>
+                      <p className="manuscript-serif mt-0.5 line-clamp-2 text-xs text-tinta/85">
+                        «{sceneBridge.secondParagraph}»
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-piedra bg-white p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-tinta">
+                        Pasaje subrayado
+                      </span>
+                      {activeHighlight && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            activeHighlight.status === "applied"
+                              ? "bg-salvia text-emerald-900"
+                              : "bg-ambar text-tinta"
+                          }`}
+                        >
+                          {activeHighlight.status === "applied"
+                            ? "Aplicado"
+                            : "Pendiente"}
+                        </span>
+                      )}
+                    </div>
+
+                    {activeHighlight && !inlineEditOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirectDraft(activeHighlight.text);
+                          onSetInlineEditOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2 py-1 text-[11px] font-medium text-tinta transition hover:bg-pergamino"
+                      >
+                        <Pencil className="h-3 w-3 text-violeta" />
+                        Editar
+                      </button>
                     )}
                   </div>
 
-                  {activeHighlight && !inlineEditOpen && (
+                  {!activeHighlight ? (
+                    <p className="mt-2 text-xs leading-relaxed text-tinta/60">
+                      Subraya un fragmento para pulir estilo, léxico, paráfrasis,
+                      ampliación o reducción, o selecciona dos párrafos para
+                      proponer e insertar una escena intermedia.
+                    </p>
+                  ) : inlineEditOpen ? (
+                    <div className="mt-2.5 space-y-2">
+                      <textarea
+                        rows={4}
+                        autoFocus
+                        value={directDraft}
+                        onChange={(e) => setDirectDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                            e.preventDefault();
+                            commitDirectEdit();
+                          } else if (e.key === "Escape") {
+                            onSetInlineEditOpen(false);
+                          }
+                        }}
+                        className="manuscript-serif w-full rounded-lg border border-violeta bg-hoja p-2.5 text-sm leading-relaxed text-tinta outline-none focus:ring-2 focus:ring-violeta/20"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-tinta/50">
+                          Atajo: Ctrl+Enter para aplicar
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSetInlineEditOpen(false)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2.5 py-1 text-xs font-medium text-tinta hover:bg-pergamino"
+                          >
+                            <X className="h-3 w-3" />
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={commitDirectEdit}
+                            className="inline-flex items-center gap-1 rounded-lg bg-violeta px-2.5 py-1 text-xs font-medium text-white hover:bg-violeta/90"
+                          >
+                            <Check className="h-3 w-3" />
+                            Aplicar edición
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => {
                         setDirectDraft(activeHighlight.text);
                         onSetInlineEditOpen(true);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2 py-1 text-[11px] font-medium text-tinta transition hover:bg-pergamino"
+                      className="manuscript-serif mt-2 block w-full rounded-lg border border-piedra/70 bg-pergamino/45 p-2.5 text-left text-sm leading-relaxed text-tinta transition hover:border-violeta/40"
+                      title="Haz clic para editar directamente este pasaje"
                     >
-                      <Pencil className="h-3 w-3 text-violeta" />
-                      Editar
+                      «{activeHighlight.text}»
+                      <span className="mt-1 block font-sans text-[10px] text-tinta/50">
+                        Párrafo {activeHighlight.paragraphIndex + 1} · Clic para
+                        editar frase inline
+                      </span>
                     </button>
                   )}
                 </div>
-
-                {!activeHighlight ? (
-                  <p className="mt-2 text-xs leading-relaxed text-tinta/60">
-                    Subraya cualquier fragmento en el manuscrito para consultar
-                    su estilo, auditar el léxico o editar la frase directamente.
-                  </p>
-                ) : inlineEditOpen ? (
-                  <div className="mt-2.5 space-y-2">
-                    <textarea
-                      rows={4}
-                      autoFocus
-                      value={directDraft}
-                      onChange={(e) => setDirectDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                          e.preventDefault();
-                          commitDirectEdit();
-                        } else if (e.key === "Escape") {
-                          onSetInlineEditOpen(false);
-                        }
-                      }}
-                      className="manuscript-serif w-full rounded-lg border border-violeta bg-hoja p-2.5 text-sm leading-relaxed text-tinta outline-none focus:ring-2 focus:ring-violeta/20"
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-tinta/50">
-                        Atajo: Ctrl+Enter para aplicar
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSetInlineEditOpen(false)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2.5 py-1 text-xs font-medium text-tinta hover:bg-pergamino"
-                        >
-                          <X className="h-3 w-3" />
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={commitDirectEdit}
-                          className="inline-flex items-center gap-1 rounded-lg bg-violeta px-2.5 py-1 text-xs font-medium text-white hover:bg-violeta/90"
-                        >
-                          <Check className="h-3 w-3" />
-                          Aplicar edición
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDirectDraft(activeHighlight.text);
-                      onSetInlineEditOpen(true);
-                    }}
-                    className="manuscript-serif mt-2 block w-full rounded-lg border border-piedra/70 bg-pergamino/45 p-2.5 text-left text-sm leading-relaxed text-tinta transition hover:border-violeta/40"
-                    title="Haz clic para editar directamente este pasaje"
-                  >
-                    «{activeHighlight.text}»
-                    <span className="mt-1 block font-sans text-[10px] text-tinta/50">
-                      Párrafo {activeHighlight.paragraphIndex + 1} · Clic para
-                      editar frase inline
-                    </span>
-                  </button>
-                )}
-              </div>
+              )}
 
               {/* Controles de análisis */}
               <div className="space-y-3 rounded-xl border border-piedra bg-white p-3.5">
-                {/* Selector Estilo / Léxico / Aclaración */}
-                <div>
-                  <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-tinta/55">
-                    Tipo de consulta
-                  </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-piedra bg-pergamino p-0.5">
-                    {[
-                      { id: "estilo" as const, label: "Estilo" },
-                      { id: "lexico" as const, label: "Léxico" },
-                      { id: "aclaracion" as const, label: "Aclaración" },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => onChangeAnalysisMode(m.id)}
-                        className={`rounded-md py-1.5 text-xs font-medium transition ${
-                          analysisMode === m.id
-                            ? "bg-hoja text-violeta shadow-sm"
-                            : "text-tinta/65 hover:text-tinta"
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
+                {!isSceneMode && (
+                  <div>
+                    <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-tinta/55">
+                      Tipo de consulta
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 rounded-lg border border-piedra bg-pergamino p-1">
+                      {MODE_OPTIONS.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onChangeAnalysisMode(m.id)}
+                          className={`rounded-md py-1.5 text-xs font-medium transition ${
+                            analysisMode === m.id
+                              ? "bg-hoja text-violeta shadow-sm"
+                              : "text-tinta/65 hover:text-tinta"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Perspectiva narrativa */}
                 <div>
                   <label
                     htmlFor="voice-selector"
@@ -334,7 +413,6 @@ export function SideWorkshop({
                   </select>
                 </div>
 
-                {/* Chips de enfoque */}
                 <div>
                   <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-tinta/55">
                     Enfoque del manual
@@ -360,7 +438,6 @@ export function SideWorkshop({
                   </div>
                 </div>
 
-                {/* Instrucción adicional */}
                 <div>
                   <label
                     htmlFor="extra-instruction"
@@ -374,35 +451,35 @@ export function SideWorkshop({
                     value={instruction}
                     onChange={(e) => onChangeInstruction(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !analyzing) {
+                      if (e.key === "Enter" && !analyzing && canRunQuery) {
                         e.preventDefault();
                         onRunAnalysis();
                       }
                     }}
-                    placeholder={
-                      analysisMode === "aclaracion"
-                        ? "Ej.: ¿Conviene cortar esta oración antes del diálogo?"
-                        : "Ej.: Mantén un tono seco y sin adjetivos emocionales…"
-                    }
+                    placeholder={getInstructionPlaceholder(analysisMode)}
                     className="w-full rounded-lg border border-piedra bg-hoja px-3 py-2 text-xs text-tinta outline-none focus:border-violeta"
                   />
                 </div>
 
                 <button
                   type="button"
-                  disabled={analyzing || !activeHighlight}
+                  disabled={analyzing || !canRunQuery}
                   onClick={onRunAnalysis}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-violeta px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-violeta/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {analyzing ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Analizando según el Manual v1.0…
+                      {isSceneMode
+                        ? "Redactando escena intermedia…"
+                        : "Analizando según el Manual v1.0…"}
                     </>
                   ) : (
                     <>
                       <Sparkles className="h-3.5 w-3.5" />
-                      Consultar pasaje
+                      {isSceneMode
+                        ? "Proponer escena intermedia"
+                        : "Consultar pasaje"}
                     </>
                   )}
                 </button>
@@ -411,7 +488,6 @@ export function SideWorkshop({
               {/* Resultados del análisis */}
               {analysisResult && (
                 <div className="space-y-3">
-                  {/* Diagnóstico y motor */}
                   <div className="rounded-xl border border-piedra bg-white p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-tinta">
@@ -442,57 +518,57 @@ export function SideWorkshop({
                       </div>
                     )}
 
-                    {/* Métrica rítmica */}
                     <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-pergamino/65 px-2.5 py-1.5 text-[11px] text-tinta/75">
                       <Activity className="h-3.5 w-3.5 shrink-0 text-violeta" />
                       <span>{analysisResult.rhythm.bandSummary}</span>
                     </div>
                   </div>
 
-                  {/* Hallazgos */}
-                  {analysisResult.findings.length > 0 && (
-                    <div className="rounded-xl border border-piedra bg-white p-3.5">
-                      <h3 className="text-xs font-semibold text-tinta">
-                        Hallazgos del manual ({analysisResult.findings.length})
-                      </h3>
-                      <ul className="mt-2 space-y-2">
-                        {analysisResult.findings.map((f, idx) => (
-                          <li
-                            key={`${f.category}-${idx}`}
-                            className="rounded-lg border border-piedra/75 bg-hoja p-2.5 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-tinta">
-                                {f.category}
-                              </span>
-                              <span className="rounded bg-violeta/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violeta">
-                                {f.section}
-                              </span>
-                            </div>
-                            {f.excerpt && (
-                              <p className="mt-1 font-medium text-tinta/80">
-                                Detectado: «{f.excerpt}»
+                  {analysisResult.findings.length > 0 &&
+                    analysisResult.mode !== "escena" && (
+                      <div className="rounded-xl border border-piedra bg-white p-3.5">
+                        <h3 className="text-xs font-semibold text-tinta">
+                          Hallazgos del manual ({analysisResult.findings.length})
+                        </h3>
+                        <ul className="mt-2 space-y-2">
+                          {analysisResult.findings.map((f, idx) => (
+                            <li
+                              key={`${f.category}-${idx}`}
+                              className="rounded-lg border border-piedra/75 bg-hoja p-2.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-tinta">
+                                  {f.category}
+                                </span>
+                                <span className="rounded bg-violeta/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violeta">
+                                  {f.section}
+                                </span>
+                              </div>
+                              {f.excerpt && (
+                                <p className="mt-1 font-medium text-tinta/80">
+                                  Detectado: «{f.excerpt}»
+                                </p>
+                              )}
+                              <p className="mt-1 leading-relaxed text-tinta/70">
+                                {f.explanation}
                               </p>
-                            )}
-                            <p className="mt-1 leading-relaxed text-tinta/70">
-                              {f.explanation}
-                            </p>
-                            {f.suggestion && (
-                              <p className="mt-1 text-[11px] font-medium text-emerald-800">
-                                Sugerencia: {f.suggestion}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                              {f.suggestion && (
+                                <p className="mt-1 text-[11px] font-medium text-emerald-800">
+                                  Sugerencia: {f.suggestion}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
-                  {/* Propuestas de reescritura editables */}
                   {analysisResult.proposals.length > 0 && (
                     <div className="space-y-2.5">
                       <h3 className="px-0.5 text-xs font-semibold text-tinta">
-                        Propuestas de reescritura (editables antes de aplicar)
+                        {isSceneMode
+                          ? "Escenas propuestas (editables antes de insertar)"
+                          : "Propuestas de reescritura (editables antes de aplicar)"}
                       </h3>
                       {analysisResult.proposals.map((prop) => {
                         const draftValue =
@@ -507,7 +583,7 @@ export function SideWorkshop({
                             </p>
                             <textarea
                               rows={Math.max(
-                                3,
+                                isSceneMode ? 5 : 3,
                                 Math.ceil(draftValue.length / 55)
                               )}
                               value={draftValue}
@@ -533,15 +609,31 @@ export function SideWorkshop({
                                 <Copy className="h-3.5 w-3.5" />
                                 Copiar
                               </button>
-                              <button
-                                type="button"
-                                disabled={!activeHighlight || !draftValue.trim()}
-                                onClick={() => onApplyProposal(draftValue)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-violeta px-3 py-1.5 text-xs font-medium text-white hover:bg-violeta/90 disabled:opacity-50"
-                              >
-                                <ArrowRightCircle className="h-3.5 w-3.5" />
-                                Aplicar al texto
-                              </button>
+                              {isSceneMode && sceneBridge ? (
+                                <button
+                                  type="button"
+                                  disabled={!draftValue.trim()}
+                                  onClick={() =>
+                                    onInsertSceneBetween(draftValue)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-violeta px-3 py-1.5 text-xs font-medium text-white hover:bg-violeta/90 disabled:opacity-50"
+                                >
+                                  <PlusCircle className="h-3.5 w-3.5" />
+                                  Insertar entre párrafos
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !activeHighlight || !draftValue.trim()
+                                  }
+                                  onClick={() => onApplyProposal(draftValue)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-violeta px-3 py-1.5 text-xs font-medium text-white hover:bg-violeta/90 disabled:opacity-50"
+                                >
+                                  <ArrowRightCircle className="h-3.5 w-3.5" />
+                                  Aplicar al texto
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -553,7 +645,6 @@ export function SideWorkshop({
             </div>
           )}
 
-          {/* PESTAÑA SUBRAYADOS */}
           {activeTab === "subrayados" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -649,7 +740,6 @@ export function SideWorkshop({
             </div>
           )}
 
-          {/* PESTAÑA VERSIONES */}
           {activeTab === "versiones" && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">

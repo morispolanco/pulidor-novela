@@ -25,6 +25,7 @@ import {
   type NovelRecord,
   type NovelSummary,
   type NovelVersionRecord,
+  type SceneBridgeContext,
   type ToastItem,
   type UndoSnapshot,
   type UserProfile,
@@ -82,6 +83,14 @@ export function WorkspaceApp() {
   const [appliedCount, setAppliedCount] = useState<number>(0);
   const [versions, setVersions] = useState<NovelVersionRecord[]>([]);
 
+  // Selección de dos párrafos para proponer escena intermedia
+  const [selectedParagraphIndices, setSelectedParagraphIndices] = useState<
+    number[]
+  >([]);
+  const [sceneBridge, setSceneBridge] = useState<SceneBridgeContext | null>(
+    null
+  );
+
   // Estado editorial
   const [editorMode, setEditorMode] = useState<"highlight" | "edit">("highlight");
   const [workshopTab, setWorkshopTab] = useState<WorkshopTab>("consulta");
@@ -118,7 +127,6 @@ export function WorkspaceApp() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Evitar autoguardado al hidratar una novela recién abierta
   const hydratedNovelIdRef = useRef<string | null>(null);
   const skipNextSaveRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -187,6 +195,8 @@ export function WorkspaceApp() {
       setActiveHighlightId(novel.active_highlight_id ?? null);
       setLastParagraphIndex(novel.last_paragraph_index ?? 0);
       setAppliedCount(novel.applied_count ?? 0);
+      setSelectedParagraphIndices([]);
+      setSceneBridge(null);
       setUndoStack([]);
       setAnalysisResult(null);
       setInlineEditOpen(false);
@@ -225,7 +235,6 @@ export function WorkspaceApp() {
       if (targetId) {
         await openNovelById(targetId);
       } else {
-        // Si la biblioteca quedó vacía, crear novela de muestra
         const sample = buildSampleNovelPayload();
         const res = await fetch("/api/novels", {
           method: "POST",
@@ -245,7 +254,6 @@ export function WorkspaceApp() {
     [hydrateNovel, openNovelById, refreshNovelList]
   );
 
-  // Comprobar sesión inicial
   useEffect(() => {
     let active = true;
     (async () => {
@@ -388,7 +396,132 @@ export function WorkspaceApp() {
     ]
   );
 
-  // Acción desde la barra flotante al subrayar
+  const runAnalysisForSceneBridge = useCallback(
+    async (bridge: SceneBridgeContext, instructionOverride?: string) => {
+      setAnalyzing(true);
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            passage: `${bridge.firstParagraph}\n\n${bridge.secondParagraph}`,
+            paragraph: bridge.firstParagraph,
+            secondParagraph: bridge.secondParagraph,
+            mode: "escena",
+            focusChips,
+            voice,
+            model: selectedModel,
+            instruction:
+              instructionOverride !== undefined
+                ? instructionOverride
+                : instruction,
+          }),
+        });
+
+        const data = (await res.json()) as AnalysisResponse & {
+          error?: string;
+        };
+
+        if (!res.ok) {
+          pushToast(
+            data.error ?? "No se pudo proponer la escena intermedia.",
+            "error"
+          );
+          return;
+        }
+
+        setAnalysisResult(data);
+      } catch {
+        pushToast("Error de red al proponer la escena intermedia.", "error");
+      } finally {
+        setAnalyzing(false);
+      }
+    },
+    [focusChips, instruction, pushToast, selectedModel, voice]
+  );
+
+  function handleProposeSceneBetween(firstIndex: number, secondIndex: number) {
+    const a = Math.min(firstIndex, secondIndex);
+    const b = Math.max(firstIndex, secondIndex);
+    const firstParagraph = paragraphs[a] ?? "";
+    const secondParagraph = paragraphs[b] ?? "";
+    if (!firstParagraph.trim() && !secondParagraph.trim()) return;
+
+    const bridge: SceneBridgeContext = {
+      firstIndex: a,
+      secondIndex: b,
+      firstParagraph,
+      secondParagraph,
+    };
+
+    setSelectedParagraphIndices([a, b]);
+    setSceneBridge(bridge);
+    setAnalysisMode("escena");
+    setWorkshopTab("consulta");
+    setInlineEditOpen(false);
+    setLastParagraphIndex(a);
+    void runAnalysisForSceneBridge(bridge);
+  }
+
+  function handleInsertSceneBetween(sceneText: string) {
+    if (!sceneBridge) return;
+    const newParagraphs = splitTextIntoParagraphs(sceneText).filter(Boolean);
+    if (newParagraphs.length === 0) return;
+
+    const insertAt = sceneBridge.firstIndex + 1;
+
+    setUndoStack((prev) => [
+      ...prev.slice(-39),
+      {
+        paragraphs: [...paragraphs],
+        highlights: [...highlights],
+        appliedCount,
+        activeHighlightId,
+        label: "Inserción de escena intermedia",
+      },
+    ]);
+
+    const nextParagraphs = [
+      ...paragraphs.slice(0, insertAt),
+      ...newParagraphs,
+      ...paragraphs.slice(insertAt),
+    ];
+
+    // Desplazar índices de subrayados posteriores para no desalinearlos
+    const nextHighlights = highlights.map((h) =>
+      h.paragraphIndex >= insertAt
+        ? { ...h, paragraphIndex: h.paragraphIndex + newParagraphs.length }
+        : h
+    );
+
+    setParagraphs(nextParagraphs);
+    setHighlights(nextHighlights);
+    setAppliedCount((prev) => prev + 1);
+    setLastParagraphIndex(insertAt);
+    setSceneBridge(null);
+    setSelectedParagraphIndices([]);
+    setAnalysisMode("estilo");
+    setAnalysisResult(null);
+    pushToast(
+      `Escena insertada entre los párrafos ${sceneBridge.firstIndex + 1} y ${sceneBridge.secondIndex + 1}.`,
+      "success"
+    );
+  }
+
+  function handleToggleSelectParagraph(idx: number) {
+    setSelectedParagraphIndices((prev) => {
+      if (prev.includes(idx)) {
+        const next = prev.filter((i) => i !== idx);
+        if (next.length < 2) setSceneBridge(null);
+        return next;
+      }
+      if (prev.length >= 2) {
+        return [prev[1], idx];
+      }
+      return [...prev, idx];
+    });
+  }
+
   function handleSelectionAction(
     selection: {
       paragraphIndex: number;
@@ -398,15 +531,19 @@ export function WorkspaceApp() {
     },
     action: FloatingAction
   ) {
+    setSceneBridge(null);
+    setSelectedParagraphIndices([]);
+
     const nowIso = new Date().toISOString();
     const mappedMode: AnalysisMode =
-      action === "lexico"
-        ? "lexico"
-        : action === "aclaracion"
-          ? "aclaracion"
-          : "estilo";
+      action === "lexico" ||
+      action === "parafrasis" ||
+      action === "ampliacion" ||
+      action === "reduccion" ||
+      action === "aclaracion"
+        ? action
+        : "estilo";
 
-    // Reutilizar subrayado idéntico si ya existe
     const existing = highlights.find(
       (h) =>
         h.paragraphIndex === selection.paragraphIndex &&
@@ -453,7 +590,6 @@ export function WorkspaceApp() {
     void runAnalysisForHighlight(target, mappedMode);
   }
 
-  // Reemplazo quirúrgico (edición directa o propuesta de reescritura)
   function applySurgicalEdit(
     highlightId: string,
     replacementText: string,
@@ -492,6 +628,8 @@ export function WorkspaceApp() {
     setHighlights(last.highlights);
     setAppliedCount(last.appliedCount);
     setActiveHighlightId(last.activeHighlightId);
+    setSceneBridge(null);
+    setSelectedParagraphIndices([]);
     pushToast("Se deshizo el último cambio.", "info");
   }
 
@@ -520,6 +658,8 @@ export function WorkspaceApp() {
     setNovels([]);
     setVersions([]);
     setAnalysisResult(null);
+    setSceneBridge(null);
+    setSelectedParagraphIndices([]);
   }
 
   async function handleCreateNovel(newTitle: string) {
@@ -697,6 +837,8 @@ export function WorkspaceApp() {
       setHighlights([]);
       setActiveHighlightId(null);
       setLastParagraphIndex(0);
+      setSceneBridge(null);
+      setSelectedParagraphIndices([]);
       setAnalysisResult(null);
       pushToast(
         `Archivo «${file.name}» cargado (${parsedParagraphs.length} párrafos).`,
@@ -725,6 +867,8 @@ export function WorkspaceApp() {
       setHighlights([]);
       setActiveHighlightId(null);
       setLastParagraphIndex(0);
+      setSceneBridge(null);
+      setSelectedParagraphIndices([]);
       setAnalysisResult(null);
       pushToast(`Texto reemplazado (${incoming.length} párrafos).`, "success");
     } else {
@@ -756,9 +900,14 @@ export function WorkspaceApp() {
         setHighlights([]);
         setActiveHighlightId(null);
         setLastParagraphIndex(0);
+        setSceneBridge(null);
+        setSelectedParagraphIndices([]);
         setAnalysisResult(null);
         setEditorMode("highlight");
-        pushToast("Novela de muestra cargada. Subraya cualquier frase para empezar.", "success");
+        pushToast(
+          "Novela de muestra cargada. Subraya cualquier frase para empezar.",
+          "success"
+        );
       },
     });
   }
@@ -816,6 +965,8 @@ export function WorkspaceApp() {
         setHighlights([]);
         setActiveHighlightId(null);
         setLastParagraphIndex(0);
+        setSceneBridge(null);
+        setSelectedParagraphIndices([]);
         setAnalysisResult(null);
         pushToast("Versión restaurada en el manuscrito.", "success");
       },
@@ -844,10 +995,13 @@ export function WorkspaceApp() {
     });
   }
 
-  // Exportaciones
   function handleExportTxt() {
     const content = `${title}\n\n${paragraphs.join("\n\n")}\n`;
-    downloadBlob(content, `${sanitizeFilename(title)}.txt`, "text/plain;charset=utf-8");
+    downloadBlob(
+      content,
+      `${sanitizeFilename(title)}.txt`,
+      "text/plain;charset=utf-8"
+    );
     pushToast("Archivo .txt exportado.", "success");
   }
 
@@ -935,6 +1089,7 @@ export function WorkspaceApp() {
           highlights={highlights}
           activeHighlightId={activeHighlightId}
           lastParagraphIndex={lastParagraphIndex}
+          selectedParagraphIndices={selectedParagraphIndices}
           wordCount={wordCount}
           appliedCount={appliedCount}
           undoCount={undoStack.length}
@@ -944,19 +1099,27 @@ export function WorkspaceApp() {
           onUndo={handleUndo}
           onLoadSample={handleLoadSample}
           onSelectHighlight={(h) => {
+            setSceneBridge(null);
+            setSelectedParagraphIndices([]);
             setActiveHighlightId(h.id);
             setLastParagraphIndex(h.paragraphIndex);
             setWorkshopTab("consulta");
             setInlineEditOpen(false);
           }}
           onSelectionAction={handleSelectionAction}
+          onToggleSelectParagraph={handleToggleSelectParagraph}
+          onClearSelectedParagraphs={() => {
+            setSelectedParagraphIndices([]);
+            setSceneBridge(null);
+            if (analysisMode === "escena") setAnalysisMode("estilo");
+          }}
+          onProposeSceneBetween={handleProposeSceneBetween}
           onUpdateParagraph={(idx, nextText) => {
             setParagraphs((prev) => {
               const next = [...prev];
               next[idx] = nextText;
               return next;
             });
-            // Limpiar subrayados obsoletos del párrafo editado libremente
             setHighlights((prev) =>
               prev.filter((h) => h.paragraphIndex !== idx)
             );
@@ -982,7 +1145,16 @@ export function WorkspaceApp() {
           onChangeTab={setWorkshopTab}
           highlights={highlights}
           activeHighlight={activeHighlight}
+          sceneBridge={sceneBridge}
+          onClearSceneBridge={() => {
+            setSceneBridge(null);
+            setSelectedParagraphIndices([]);
+            setAnalysisMode("estilo");
+            setAnalysisResult(null);
+          }}
           onSelectHighlight={(h) => {
+            setSceneBridge(null);
+            setSelectedParagraphIndices([]);
             setActiveHighlightId(h.id);
             setLastParagraphIndex(h.paragraphIndex);
             setInlineEditOpen(false);
@@ -1020,6 +1192,10 @@ export function WorkspaceApp() {
           analyzing={analyzing}
           analysisResult={analysisResult}
           onRunAnalysis={() => {
+            if (sceneBridge && analysisMode === "escena") {
+              void runAnalysisForSceneBridge(sceneBridge);
+              return;
+            }
             if (!activeHighlight) return;
             void runAnalysisForHighlight(activeHighlight);
           }}
@@ -1031,6 +1207,7 @@ export function WorkspaceApp() {
               "Propuesta aplicada al manuscrito."
             );
           }}
+          onInsertSceneBetween={handleInsertSceneBetween}
           onCopyText={(text) => {
             void navigator.clipboard.writeText(text);
             pushToast("Texto copiado al portapapeles.", "info");
@@ -1042,7 +1219,6 @@ export function WorkspaceApp() {
         />
       </main>
 
-      {/* Modales */}
       <NovelsModal
         open={novelsModalOpen}
         novels={novels}

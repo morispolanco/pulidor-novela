@@ -9,6 +9,16 @@ import type {
 
 export const maxDuration = 60;
 
+const VALID_MODES = new Set<AnalysisMode>([
+  "estilo",
+  "lexico",
+  "parafrasis",
+  "ampliacion",
+  "reduccion",
+  "escena",
+  "aclaracion",
+]);
+
 export async function POST(request: Request) {
   try {
     const user = await getSessionUser();
@@ -19,6 +29,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       passage?: string;
       paragraph?: string;
+      secondParagraph?: string;
       mode?: AnalysisMode;
       focusChips?: FocusChipId[];
       voice?: NarrativeVoice;
@@ -28,18 +39,17 @@ export async function POST(request: Request) {
 
     const passage = (body.passage ?? "").trim();
     const paragraph = (body.paragraph ?? passage).trim();
+    const secondParagraph = (body.secondParagraph ?? "").trim();
 
     if (!passage && !paragraph) {
       return NextResponse.json(
-        { error: "Subraya un fragmento o selecciona un párrafo antes de consultar." },
+        { error: "Subraya un fragmento o selecciona dos párrafos antes de consultar." },
         { status: 400 }
       );
     }
 
     const mode: AnalysisMode =
-      body.mode === "lexico" || body.mode === "aclaracion"
-        ? body.mode
-        : "estilo";
+      body.mode && VALID_MODES.has(body.mode) ? body.mode : "estilo";
 
     const focusChips = Array.isArray(body.focusChips) ? body.focusChips : [];
     const voice: NarrativeVoice =
@@ -51,6 +61,7 @@ export async function POST(request: Request) {
     const result = await analyzeWithOpenRouterOrLocal({
       passage: passage || paragraph,
       paragraph,
+      secondParagraph: secondParagraph || undefined,
       mode,
       focusChips,
       voice,

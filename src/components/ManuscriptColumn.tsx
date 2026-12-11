@@ -8,6 +8,10 @@ import {
   Sparkles,
   Plus,
   Trash2,
+  CheckSquare,
+  Square,
+  Layers,
+  X,
 } from "lucide-react";
 import type { HighlightItem } from "@/types/editorial";
 import { FloatingToolbar, type FloatingAction } from "@/components/FloatingToolbar";
@@ -21,12 +25,20 @@ interface PendingSelection {
   left: number;
 }
 
+interface PendingMultiParagraphSelection {
+  firstIndex: number;
+  secondIndex: number;
+  top: number;
+  left: number;
+}
+
 interface ManuscriptColumnProps {
   title: string;
   paragraphs: string[];
   highlights: HighlightItem[];
   activeHighlightId: string | null;
   lastParagraphIndex: number;
+  selectedParagraphIndices: number[];
   wordCount: number;
   appliedCount: number;
   undoCount: number;
@@ -40,6 +52,9 @@ interface ManuscriptColumnProps {
     selection: { paragraphIndex: number; start: number; end: number; text: string },
     action: FloatingAction
   ) => void;
+  onToggleSelectParagraph: (index: number) => void;
+  onClearSelectedParagraphs: () => void;
+  onProposeSceneBetween: (firstIndex: number, secondIndex: number) => void;
   onUpdateParagraph: (index: number, nextText: string) => void;
   onAddParagraph: () => void;
   onDeleteParagraph: (index: number) => void;
@@ -69,7 +84,7 @@ function buildParagraphSegments(
   for (const h of sorted) {
     const start = Math.max(0, Math.min(h.start, paragraphText.length));
     const end = Math.max(start, Math.min(h.end, paragraphText.length));
-    if (start < cursor) continue; // Evitar solapamiento visual
+    if (start < cursor) continue;
 
     if (start > cursor) {
       segments.push({ text: paragraphText.slice(cursor, start) });
@@ -88,7 +103,11 @@ function buildParagraphSegments(
   return segments;
 }
 
-function getCharacterOffsetWithin(container: Node, targetNode: Node, offset: number): number {
+function getCharacterOffsetWithin(
+  container: Node,
+  targetNode: Node,
+  offset: number
+): number {
   const range = document.createRange();
   range.selectNodeContents(container);
   range.setEnd(targetNode, offset);
@@ -101,6 +120,7 @@ export function ManuscriptColumn({
   highlights,
   activeHighlightId,
   lastParagraphIndex,
+  selectedParagraphIndices,
   wordCount,
   appliedCount,
   undoCount,
@@ -111,6 +131,9 @@ export function ManuscriptColumn({
   onLoadSample,
   onSelectHighlight,
   onSelectionAction,
+  onToggleSelectParagraph,
+  onClearSelectedParagraphs,
+  onProposeSceneBetween,
   onUpdateParagraph,
   onAddParagraph,
   onDeleteParagraph,
@@ -118,10 +141,11 @@ export function ManuscriptColumn({
 }: ManuscriptColumnProps) {
   const [pendingSelection, setPendingSelection] =
     useState<PendingSelection | null>(null);
+  const [pendingMultiSelection, setPendingMultiSelection] =
+    useState<PendingMultiParagraphSelection | null>(null);
   const paragraphRefs = useRef<Map<number, HTMLElement>>(new Map());
   const didInitialScrollRef = useRef(false);
 
-  // Restaurar la posición del último párrafo consultado al cargar la novela
   useEffect(() => {
     if (didInitialScrollRef.current) return;
     if (lastParagraphIndex > 0) {
@@ -138,32 +162,67 @@ export function ManuscriptColumn({
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) {
         setPendingSelection(null);
+        setPendingMultiSelection(null);
       }
     }
     document.addEventListener("selectionchange", handleClear);
     return () => document.removeEventListener("selectionchange", handleClear);
   }, []);
 
-  function handleParagraphMouseUp(paragraphIndex: number) {
+  function findParagraphIndexForNode(node: Node): number | null {
+    for (const [idx, el] of paragraphRefs.current.entries()) {
+      if (el === node || el.contains(node)) {
+        return idx;
+      }
+    }
+    return null;
+  }
+
+  function handleManuscriptMouseUp() {
     if (editorMode !== "highlight") return;
 
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       setPendingSelection(null);
+      setPendingMultiSelection(null);
       return;
     }
-
-    const container = paragraphRefs.current.get(paragraphIndex);
-    if (!container) return;
 
     const range = sel.getRangeAt(0);
-    if (
-      !container.contains(range.startContainer) ||
-      !container.contains(range.endContainer)
-    ) {
+    const startIdx = findParagraphIndexForNode(range.startContainer);
+    const endIdx = findParagraphIndexForNode(range.endContainer);
+
+    if (startIdx === null || endIdx === null) {
       setPendingSelection(null);
+      setPendingMultiSelection(null);
       return;
     }
+
+    const rect = range.getBoundingClientRect();
+    const clampedLeft = Math.max(
+      170,
+      Math.min(window.innerWidth - 170, rect.left + rect.width / 2)
+    );
+    const clampedTop = Math.max(64, rect.top - 10);
+
+    // Selección que cruza dos párrafos -> proponer escena intermedia
+    if (startIdx !== endIdx) {
+      const firstIndex = Math.min(startIdx, endIdx);
+      const secondIndex = Math.max(startIdx, endIdx);
+      setPendingSelection(null);
+      setPendingMultiSelection({
+        firstIndex,
+        secondIndex,
+        top: clampedTop,
+        left: clampedLeft,
+      });
+      onFocusParagraph(firstIndex);
+      return;
+    }
+
+    // Selección dentro de un solo párrafo
+    const container = paragraphRefs.current.get(startIdx);
+    if (!container) return;
 
     const rawStart = getCharacterOffsetWithin(
       container,
@@ -176,30 +235,24 @@ export function ManuscriptColumn({
       range.endOffset
     );
 
-    const paragraphText = paragraphs[paragraphIndex] ?? "";
+    const paragraphText = paragraphs[startIdx] ?? "";
     let start = Math.max(0, Math.min(rawStart, rawEnd));
     let end = Math.min(paragraphText.length, Math.max(rawStart, rawEnd));
 
-    // Recortar espacios en los extremos de la selección
     while (start < end && /\s/.test(paragraphText[start])) start++;
     while (end > start && /\s/.test(paragraphText[end - 1])) end--;
 
     const selectedText = paragraphText.slice(start, end);
     if (selectedText.length < 2) {
       setPendingSelection(null);
+      setPendingMultiSelection(null);
       return;
     }
 
-    const rect = range.getBoundingClientRect();
-    const clampedLeft = Math.max(
-      170,
-      Math.min(window.innerWidth - 170, rect.left + rect.width / 2)
-    );
-    const clampedTop = Math.max(64, rect.top - 10);
-
-    onFocusParagraph(paragraphIndex);
+    setPendingMultiSelection(null);
+    onFocusParagraph(startIdx);
     setPendingSelection({
-      paragraphIndex,
+      paragraphIndex: startIdx,
       start,
       end,
       text: selectedText,
@@ -216,6 +269,11 @@ export function ManuscriptColumn({
     onSelectionAction({ paragraphIndex, start, end, text }, action);
   }
 
+  const sortedSelectedPair =
+    selectedParagraphIndices.length === 2
+      ? [...selectedParagraphIndices].sort((a, b) => a - b)
+      : null;
+
   return (
     <section className="lg:col-span-7">
       <div className="rounded-2xl border border-piedra bg-hoja shadow-hoja">
@@ -231,7 +289,6 @@ export function ManuscriptColumn({
           />
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
-            {/* Estadísticas en vivo */}
             <div className="flex flex-wrap items-center gap-2 text-xs text-tinta/65">
               <span className="rounded-full border border-piedra bg-pergamino/70 px-2.5 py-0.5 font-medium text-tinta">
                 {wordCount} palabras
@@ -244,7 +301,6 @@ export function ManuscriptColumn({
               </span>
             </div>
 
-            {/* Controles del manuscrito */}
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -265,6 +321,7 @@ export function ManuscriptColumn({
                   type="button"
                   onClick={() => {
                     setPendingSelection(null);
+                    setPendingMultiSelection(null);
                     onChangeEditorMode("highlight");
                   }}
                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
@@ -280,6 +337,7 @@ export function ManuscriptColumn({
                   type="button"
                   onClick={() => {
                     setPendingSelection(null);
+                    setPendingMultiSelection(null);
                     onChangeEditorMode("edit");
                   }}
                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
@@ -308,17 +366,59 @@ export function ManuscriptColumn({
         {/* Ayuda contextual */}
         <div className="border-b border-piedra/70 bg-pergamino/45 px-5 py-2 text-[11px] text-tinta/65 sm:px-7">
           {editorMode === "highlight"
-            ? "Modo subrayar: arrastra sobre cualquier frase de un párrafo para abrir la barra editorial, o haz clic en un pasaje marcado."
+            ? "Modo subrayar: arrastra sobre una frase para abrir la barra editorial, o selecciona dos párrafos (arrastrando o marcando sus casillas) para proponer una escena intermedia."
             : "Modo editar texto: modifica libremente cada párrafo en serifa; los cambios se sincronizan automáticamente."}
         </div>
 
+        {/* Barra contextual cuando hay 2 párrafos seleccionados */}
+        {editorMode === "highlight" && sortedSelectedPair && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violeta/25 bg-violeta/[0.06] px-5 py-2.5 sm:px-7">
+            <div className="flex items-center gap-2 text-xs text-tinta">
+              <Layers className="h-4 w-4 text-violeta" />
+              <span>
+                Seleccionados{" "}
+                <strong>Párrafo {sortedSelectedPair[0] + 1}</strong> y{" "}
+                <strong>Párrafo {sortedSelectedPair[1] + 1}</strong> para
+                insertar una escena intermedia.
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onProposeSceneBetween(
+                    sortedSelectedPair[0],
+                    sortedSelectedPair[1]
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violeta px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-violeta/90"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Proponer escena entre párrafos
+              </button>
+              <button
+                type="button"
+                onClick={onClearSelectedParagraphs}
+                className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-hoja px-2.5 py-1.5 text-xs font-medium text-tinta hover:bg-pergamino"
+              >
+                <X className="h-3.5 w-3.5" />
+                Limpiar
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Cuerpo de párrafos */}
-        <div className="space-y-5 px-5 py-6 sm:px-8 sm:py-7">
+        <div
+          onMouseUp={handleManuscriptMouseUp}
+          className="space-y-5 px-5 py-6 sm:px-8 sm:py-7"
+        >
           {paragraphs.map((paragraph, idx) => {
             const pHighlights = highlights.filter(
               (h) => h.paragraphIndex === idx
             );
             const isLastConsulted = idx === lastParagraphIndex;
+            const isSelectedForBridge = selectedParagraphIndices.includes(idx);
 
             if (editorMode === "edit") {
               return (
@@ -358,20 +458,46 @@ export function ManuscriptColumn({
               <div
                 key={idx}
                 className={`group relative rounded-xl border px-4 py-3 transition ${
-                  isLastConsulted
-                    ? "border-violeta/25 bg-white/80"
-                    : "border-transparent hover:border-piedra/80 hover:bg-white/50"
+                  isSelectedForBridge
+                    ? "border-violeta/55 bg-violeta/[0.04]"
+                    : isLastConsulted
+                      ? "border-violeta/25 bg-white/80"
+                      : "border-transparent hover:border-piedra/80 hover:bg-white/50"
                 }`}
               >
-                <span className="mb-1 block font-sans text-[10px] font-medium uppercase tracking-wider text-tinta/40">
-                  Párrafo {idx + 1}
-                </span>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-tinta/45">
+                    Párrafo {idx + 1}
+                  </span>
+                  {paragraphs.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleSelectParagraph(idx);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-sans text-[10px] font-medium transition ${
+                        isSelectedForBridge
+                          ? "bg-violeta/15 text-violeta"
+                          : "text-tinta/45 opacity-80 hover:bg-pergamino hover:text-tinta group-hover:opacity-100"
+                      }`}
+                      title="Selecciona dos párrafos para proponer una escena intermedia"
+                    >
+                      {isSelectedForBridge ? (
+                        <CheckSquare className="h-3 w-3" />
+                      ) : (
+                        <Square className="h-3 w-3" />
+                      )}
+                      {isSelectedForBridge ? "Seleccionado" : "Seleccionar"}
+                    </button>
+                  )}
+                </div>
+
                 <p
                   ref={(el) => {
                     if (el) paragraphRefs.current.set(idx, el);
                     else paragraphRefs.current.delete(idx);
                   }}
-                  onMouseUp={() => handleParagraphMouseUp(idx)}
                   onClick={() => onFocusParagraph(idx)}
                   className="manuscript-serif whitespace-pre-wrap text-[17px] leading-[1.85] text-tinta"
                 >
@@ -426,12 +552,45 @@ export function ManuscriptColumn({
         </div>
       </div>
 
+      {/* Barra flotante para un solo párrafo */}
       <FloatingToolbar
         visible={Boolean(pendingSelection)}
         top={pendingSelection?.top ?? 0}
         left={pendingSelection?.left ?? 0}
         onAction={handleToolbarAction}
       />
+
+      {/* Barra flotante cuando el usuario arrastra sobre dos párrafos */}
+      {pendingMultiSelection && (
+        <div
+          style={{
+            top: pendingMultiSelection.top,
+            left: pendingMultiSelection.left,
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          className="fixed z-40 flex -translate-x-1/2 -translate-y-full items-center gap-1.5 rounded-xl border border-tinta/15 bg-tinta px-2 py-1.5 text-white shadow-flotante"
+          role="toolbar"
+          aria-label="Acción para dos párrafos seleccionados"
+        >
+          <span className="px-1.5 text-[11px] text-white/75">
+            Párrafos {pendingMultiSelection.firstIndex + 1} y{" "}
+            {pendingMultiSelection.secondIndex + 1}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const { firstIndex, secondIndex } = pendingMultiSelection;
+              window.getSelection()?.removeAllRanges();
+              setPendingMultiSelection(null);
+              onProposeSceneBetween(firstIndex, secondIndex);
+            }}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-violeta px-3 py-1.5 text-xs font-medium text-white transition hover:bg-violeta/90"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Proponer escena entre párrafos
+          </button>
+        </div>
+      )}
     </section>
   );
 }

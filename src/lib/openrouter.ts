@@ -30,7 +30,7 @@ Regla técnica crítica: devuelve ÚNICAMENTE un objeto JSON válido, sin bloque
 
 Estructura JSON exacta:
 {
-  "diagnosis": "Diagnóstico conciso y preciso del pasaje (2-3 frases).",
+  "diagnosis": "Diagnóstico conciso y preciso del pasaje o de la transición entre párrafos (2-3 frases).",
   "answer": "Respuesta directa si el modo es aclaracion; cadena vacía si no aplica.",
   "findings": [
     {
@@ -45,7 +45,7 @@ Estructura JSON exacta:
     {
       "id": "prop-1",
       "label": "Nombre breve de la propuesta",
-      "text": "Reescritura quirúrgica lista para sustituir exactamente el pasaje subrayado",
+      "text": "Texto literario listo para aplicar o insertar entre los párrafos",
       "rationale": "Por qué funciona mejor según el Manual v1.0"
     }
   ]
@@ -54,11 +54,31 @@ Estructura JSON exacta:
 export interface OpenRouterAnalyzeParams {
   passage: string;
   paragraph: string;
+  secondParagraph?: string;
   mode: AnalysisMode;
   focusChips: FocusChipId[];
   voice: NarrativeVoice;
   model: string;
   instruction?: string;
+}
+
+function getModePromptLabel(mode: AnalysisMode): string {
+  switch (mode) {
+    case "estilo":
+      return "Mejorar estilo (diagnóstico estilístico y 2 propuestas de reescritura quirúrgica)";
+    case "lexico":
+      return "Mejora léxica (auditoría de calcos, precisión léxica, ortotipografía RAE y 2 propuestas)";
+    case "parafrasis":
+      return "Paráfrasis literaria (2 o 3 reformulaciones fieles en sentido que renueven la sintaxis y el léxico bajo la narrativa de deslinde y la norma RAE, sin añadir ni omitir hechos)";
+    case "ampliacion":
+      return "Ampliación escénica (2 propuestas que expandan el pasaje con detalle físico, gesto concreto, ritmo o subtexto —sin relleno abstracto ni explicaciones psicológicas—, manteniendo plena coherencia con el párrafo)";
+    case "reduccion":
+      return "Reducción por sustracción (2 propuestas más breves y secas que conserven la carga narrativa exacta eliminando redundancias, rodeos, adverbios superfluos y palabras de relleno)";
+    case "escena":
+      return "Proponer escena intermedia (redacta 2 propuestas de escena o párrafo puente para insertar exactamente ENTRE el párrafo anterior y el párrafo siguiente; cada propuesta debe enlazar acciones, espacio, tono y subtexto sin repetir lo ya dicho ni explicar emociones)";
+    case "aclaracion":
+      return "Pedir aclaración (responder la consulta editorial en 'answer' y ofrecer 1 propuesta si procede)";
+  }
 }
 
 function buildUserPrompt(params: OpenRouterAnalyzeParams): string {
@@ -68,15 +88,29 @@ function buildUserPrompt(params: OpenRouterAnalyzeParams): string {
     .map((id) => FOCUS_CHIPS.find((c) => c.id === id)?.label ?? id)
     .join(", ");
 
-  const modeLabel =
-    params.mode === "estilo"
-      ? "Mejorar estilo (diagnóstico estilístico y 2 propuestas de reescritura quirúrgica)"
-      : params.mode === "lexico"
-        ? "Mejora léxica (auditoría de calcos, precisión léxica, ortotipografía RAE y 2 propuestas)"
-        : "Pedir aclaración (responder la consulta editorial en 'answer' y ofrecer 1 propuesta si procede)";
+  if (params.mode === "escena" && params.secondParagraph) {
+    return [
+      `Modo de consulta: ${getModePromptLabel(params.mode)}`,
+      `Perspectiva narrativa: ${voiceObj.label} (${voiceObj.hint})`,
+      focusLabels ? `Enfoques seleccionados: ${focusLabels}` : "",
+      params.instruction?.trim()
+        ? `Instrucción adicional del autor: ${params.instruction.trim()}`
+        : "",
+      "",
+      `Párrafo anterior:`,
+      `«${params.paragraph}»`,
+      "",
+      `Párrafo siguiente:`,
+      `«${params.secondParagraph}»`,
+      "",
+      `Tarea: escribe en "proposals[].text" dos escenas o párrafos puente autónomos (listos para insertarse entre ambos párrafos, respetando los personajes, el tiempo verbal y la estética de la narrativa de deslinde).`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
 
   return [
-    `Modo de consulta: ${modeLabel}`,
+    `Modo de consulta: ${getModePromptLabel(params.mode)}`,
     `Perspectiva narrativa: ${voiceObj.label} (${voiceObj.hint})`,
     focusLabels ? `Enfoques seleccionados: ${focusLabels}` : "",
     params.instruction?.trim()
@@ -148,7 +182,6 @@ function parseSseLine(
   try {
     const parsed = JSON.parse(dataStr);
 
-    // OpenRouter puede enviar errores embebidos dentro de un flujo HTTP 200
     if (parsed?.error) {
       const errMsg =
         typeof parsed.error === "string"
@@ -228,7 +261,6 @@ async function consumeOpenRouterResponse(
     };
   }
 
-  // Respaldo JSON estándar
   const textBody = await res.text();
   if (!textBody.trim()) {
     return { content: "", reasoning: "", finishReason: null };
@@ -434,7 +466,7 @@ async function callOpenRouterOnce(
   const requestBody: Record<string, unknown> = {
     model,
     stream: options.stream,
-    temperature: 0.3,
+    temperature: 0.35,
     max_tokens: options.maxTokens,
     messages: [
       { role: "system", content: SYSTEM_PROMPT_MANUAL_V1 },
@@ -442,8 +474,6 @@ async function callOpenRouterOnce(
     ],
   };
 
-  // En modelos con razonamiento activado por defecto (p. ej. Nemotron 3.5 Super VL y Gemma 4 31B),
-  // desactivar el razonamiento evita que agoten max_tokens pensando y devuelvan content vacío.
   if (options.disableReasoning) {
     requestBody.reasoning = { enabled: false };
   }
@@ -453,7 +483,6 @@ async function callOpenRouterOnce(
       method: "POST",
       signal: controller.signal,
       headers: {
-        // Encabezados estrictamente ASCII/ISO-8859-1
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
         "HTTP-Referer": "https://pulidor-de-novela.vercel.app",
@@ -501,7 +530,17 @@ function buildResponseFromProse(
           rationale:
             "Sugerencia extraída de la respuesta editorial del modelo conforme al Manual v1.0.",
         }))
-      : localBaseline.proposals;
+      : params.mode === "escena"
+        ? [
+            {
+              id: "or-scene-prose-1",
+              label: "Escena intermedia propuesta",
+              text: cleaned,
+              rationale:
+                "Escena puente redactada por el modelo para insertar entre los dos párrafos seleccionados.",
+            },
+          ]
+        : localBaseline.proposals;
 
   return {
     source: "openrouter",
@@ -527,6 +566,7 @@ export async function analyzeWithOpenRouterOrLocal(
     return analyzeLocally({
       passage: params.passage,
       paragraph: params.paragraph,
+      secondParagraph: params.secondParagraph,
       mode: params.mode,
       focusChips: params.focusChips,
       voice: params.voice,
@@ -540,6 +580,7 @@ export async function analyzeWithOpenRouterOrLocal(
   const localBaseline = analyzeLocally({
     passage: params.passage,
     paragraph: params.paragraph,
+    secondParagraph: params.secondParagraph,
     mode: params.mode,
     focusChips: params.focusChips,
     voice: params.voice,
@@ -547,7 +588,6 @@ export async function analyzeWithOpenRouterOrLocal(
   });
 
   try {
-    // 1. Primer intento: streaming SSE con reasoning desactivado para respuesta directa en content
     let raw: RawCompletionResult;
     try {
       raw = await callOpenRouterOnce(apiKey, safeModel, userPrompt, {
@@ -556,7 +596,6 @@ export async function analyzeWithOpenRouterOrLocal(
         disableReasoning: true,
       });
     } catch (firstErr) {
-      // Si el modelo rechaza el parámetro reasoning (p. ej. HTTP 400), reintentar sin él
       const msg = firstErr instanceof Error ? firstErr.message : "";
       if (msg.includes("HTTP 400")) {
         raw = await callOpenRouterOnce(apiKey, safeModel, userPrompt, {
@@ -576,7 +615,6 @@ export async function analyzeWithOpenRouterOrLocal(
     let parsed =
       extractJsonObject(raw.content) ?? extractJsonObject(raw.reasoning);
 
-    // 2. Segundo intento si aún no hubo JSON válido: sin streaming y mayor presupuesto de tokens
     if (!parsed) {
       const retryPrompt = `${userPrompt}\n\nDevuelve únicamente el objeto JSON válido (sin texto adicional ni cercas markdown).`;
       const retryRaw = await callOpenRouterOnce(apiKey, safeModel, retryPrompt, {
@@ -602,7 +640,6 @@ export async function analyzeWithOpenRouterOrLocal(
     }
 
     if (!parsed) {
-      // 3. Aprovechar respuesta en prosa si el modelo respondió en texto útil
       const proseFallback = buildResponseFromProse(
         raw.content || raw.reasoning,
         safeModel,
@@ -668,6 +705,7 @@ export async function analyzeWithOpenRouterOrLocal(
     return analyzeLocally({
       passage: params.passage,
       paragraph: params.paragraph,
+      secondParagraph: params.secondParagraph,
       mode: params.mode,
       focusChips: params.focusChips,
       voice: params.voice,

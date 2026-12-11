@@ -86,7 +86,6 @@ interface PatternRule {
 }
 
 const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
-  // §3 Preferencias léxicas
   {
     regex: /\bhonestidad\b/gi,
     category: "Preferencia léxica",
@@ -146,7 +145,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
     suggestion: "porque",
     replaceWith: (m) => (m[0] === m[0].toUpperCase() ? "Porque" : "porque"),
   },
-  // §3 Fórmulas prohibidas en narrador
   {
     regex:
       /\b(en realidad|por supuesto|cabe señalar|sin lugar a dudas|a fin de cuentas|dicho esto|como es sabido|de alguna manera|en cierto modo)\b/gi,
@@ -156,7 +154,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
       "Muletilla explicativa o ensayística que rompe la inmersión escénica. Muestra el hecho sin apostillarlo.",
     suggestion: "Suprimir la muletilla y dejar el hecho desnudo",
   },
-  // §3 Posesivos redundantes
   {
     regex:
       /\bsu\s+(mano|cabeza|bolsillo|rostro|cara|espalda|pecho|garganta|hombro|frente|abrigo|chaqueta|cuello|brazo)\b/gi,
@@ -194,7 +191,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
       return `${lead} ${noun}`;
     },
   },
-  // §4 Verbos teatrales de habla
   {
     regex:
       /\b(musitó|espetó|inquirió|farfulló|bramó|exclamó|masculló|vociferó|profirió|balbuceó|sentenció)\b/gi,
@@ -205,7 +201,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
     suggestion: "dijo",
     replaceWith: (m) => (m[0] === m[0].toUpperCase() ? "Dijo" : "dijo"),
   },
-  // §5 Clichés
   {
     regex:
       /\b(un silencio ensordecedor|silencio ensordecedor|un escalofrío le recorrió la espalda|corazón latía a mil|nudo en la garganta|lágrimas rodaron por sus mejillas|tiempo pareció detenerse|mirada perdida en el horizonte|un mar de dudas|con voz quebrada)\b/gi,
@@ -225,7 +220,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
       return m;
     },
   },
-  // §5-§6 Gerundios adjetivos
   {
     regex:
       /\b(conteniendo|siendo|incluyendo|mostrando|indicando|presentando)\b/gi,
@@ -243,7 +237,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
       return m;
     },
   },
-  // §7 Tildes obsoletas RAE 2010
   {
     regex: /\bsólo\b/gi,
     category: "Ortotipografía y tildes RAE",
@@ -276,7 +269,6 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
         .replace(/á/g, "a")
         .replace(/Á/g, "A"),
   },
-  // §8 Calcos DPD y falsos cognados del inglés
   {
     regex: /\beventualmente\b/gi,
     category: "Falso cognado (DPD)",
@@ -379,7 +371,6 @@ export function computeRhythmMetrics(text: string): RhythmBandMetrics {
 function detectOrthotypography(text: string): AnalysisFinding[] {
   const findings: AnalysisFinding[] = [];
 
-  // Guion corto en diálogos
   if (/(^|\s)-[A-ZÁÉÍÓÚÑa-záéíóúñ¡¿]/.test(text)) {
     findings.push({
       category: "Ortotipografía de diálogo RAE",
@@ -391,7 +382,6 @@ function detectOrthotypography(text: string): AnalysisFinding[] {
     });
   }
 
-  // Comillas inglesas o rectas
   if (/"[^"]+"|“[^”]+”/.test(text)) {
     const match = text.match(/"[^"]+"|“[^”]+”/);
     findings.push({
@@ -478,15 +468,10 @@ function detectFillerVerbs(text: string): AnalysisFinding[] {
 
 function applyDeterministicCleanup(text: string): string {
   let out = text;
-
-  // 1. Comillas rectas o inglesas -> angulares
   out = out.replace(/"([^"]+)"/g, "«$1»").replace(/“([^”]+)”/g, "«$1»");
-
-  // 2. Guion corto de diálogo -> raya larga
   out = out.replace(/^-\s*/g, "—");
   out = out.replace(/\s+-([a-záéíóúñA-ZÁÉÍÓÚÑ])/g, " —$1");
 
-  // 3. Reglas léxicas y ortotipográficas
   for (const rule of LEXICAL_AND_STYLE_RULES) {
     if (!rule.replaceWith) continue;
     if (typeof rule.replaceWith === "string") {
@@ -496,19 +481,16 @@ function applyDeterministicCleanup(text: string): string {
     }
   }
 
-  // Limpiar espacios sobrantes
   out = out.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
   return out;
 }
 
 function applySubtractionCut(cleaned: string): string {
   let out = cleaned;
-  // Quitar muletillas narrativas
   out = out.replace(
     /\b(en realidad|por supuesto|cabe señalar que|sin lugar a dudas|a fin de cuentas|dicho esto|como es sabido|de alguna manera|en cierto modo),?\s*/gi,
     ""
   );
-  // Simplificar «mientras cerraba los ojos» o construcciones recargadas
   out = out.replace(/,\s*con el tiempo,\s*/gi, " al final ");
   out = out.replace(/\ben voz baja mientras\b/gi, "y");
   out = out.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
@@ -518,9 +500,91 @@ function applySubtractionCut(cleaned: string): string {
   return out;
 }
 
+function applyTightReduction(cleaned: string): string {
+  let out = applySubtractionCut(cleaned);
+  out = out.replace(
+    /\b(simplemente|realmente|prácticamente|básicamente|finalmente|lentamente|rápidamente)\b\s*/gi,
+    ""
+  );
+  out = out.replace(/;\s*pero\b/gi, ". Pero");
+  out = out.replace(/,\s*mientras\s+[^.,;]+/gi, "");
+  out = out.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+  if (out.length > 0 && cleaned[0] === cleaned[0].toUpperCase()) {
+    out = out[0].toUpperCase() + out.slice(1);
+  }
+  return out;
+}
+
+function applyParaphraseVariant(cleaned: string): string {
+  let out = cleaned;
+  out = out
+    .replace(/\bpero\b/gi, (m) => (m[0] === "P" ? "Aunque" : "aunque"))
+    .replace(/\bporque\b/gi, (m) => (m[0] === "P" ? "Ya que" : "ya que"))
+    .replace(/\bnotó que\b/gi, "advirtió que")
+    .replace(/\baseguró que\b/gi, "afirmó que")
+    .replace(/\bdejó sobre\b/gi, "apoyó en")
+    .replace(/\bguardó\b/gi, "metió")
+    .replace(/\bsalió a\b/gi, "salió hacia");
+
+  if (out.includes("; ")) {
+    const [first, ...rest] = out.split("; ");
+    if (first && rest.length === 1) {
+      const second = rest[0].trim();
+      out = `${first.trim()}. ${second[0]?.toUpperCase() ?? ""}${second.slice(1)}`;
+    }
+  }
+  return out.trim();
+}
+
+function applyScenicExpansion(cleaned: string): string {
+  const trimmed = cleaned.trim();
+  if (!trimmed) return trimmed;
+  const endsWithPunct = /[.!?…]$/.test(trimmed);
+  const base = endsWithPunct ? trimmed : `${trimmed}.`;
+  return `${base} Nadie en la sala se movió durante unos segundos; solo se oyó el roce del papel contra la madera.`;
+}
+
+function buildLocalBridgeScenes(
+  firstParagraph: string,
+  secondParagraph: string,
+  voice: NarrativeVoice
+): RewriteProposal[] {
+  const firstPerson = voice === "primera_contenida";
+
+  const sceneOne = firstPerson
+    ? "Dejé los papeles alineados al borde de la mesa y esperé a que el reloj de pared marcara el siguiente minuto. La luz gris de la ventana cortaba el cuarto en dos; nadie se adelantó a romper la pausa."
+    : "Hubo una pausa breve en la que solo se oyó el golpeteo irregular de la lluvia contra el vidrio. Los papeles quedaron quietos sobre la madera, como si bastara mirarlos un instante más para que cedieran el dato que faltaba.";
+
+  const sceneTwo = firstPerson
+    ? "Antes de responder, recorrí con la vista las estanterías del fondo. La tinta reciente en los lomos desmentía cualquier descuido, pero preferí no señalarlo todavía."
+    : "Una silla crujió al fondo del cuarto y alguien apartó la vista hacia el pasillo. Ninguno de los dos dio un paso, aunque el cambio en el aire ya había fijado el límite de la conversación.";
+
+  // Evitar advertencia de variables no usadas y aprovechar longitud para la explicación
+  const combinedWords =
+    firstParagraph.split(/\s+/).filter(Boolean).length +
+    secondParagraph.split(/\s+/).filter(Boolean).length;
+
+  return [
+    {
+      id: "local-escena-1",
+      label: "Escena puente por sustracción (pausa física)",
+      text: sceneOne,
+      rationale: `Introduce un respiro sensorial entre ambos párrafos (${combinedWords} palabras en contexto) sin nombrar emociones ni adelantar conclusiones.`,
+    },
+    {
+      id: "local-escena-2",
+      label: "Escena puente de tensión y subtexto",
+      text: sceneTwo,
+      rationale:
+        "Refuerza la transición mediante gestos observables y distancia narrativa conforme al Manual v1.0.",
+    },
+  ];
+}
+
 export interface LocalAnalysisInput {
   passage: string;
   paragraph: string;
+  secondParagraph?: string;
   mode: AnalysisMode;
   focusChips: FocusChipId[];
   voice: NarrativeVoice;
@@ -529,8 +593,16 @@ export interface LocalAnalysisInput {
 }
 
 export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
-  const { passage, paragraph, mode, focusChips, instruction, fallbackReason } =
-    input;
+  const {
+    passage,
+    paragraph,
+    secondParagraph,
+    mode,
+    focusChips,
+    voice,
+    instruction,
+    fallbackReason,
+  } = input;
   const target = passage.trim() || paragraph.trim();
   const findings: AnalysisFinding[] = [];
 
@@ -566,40 +638,102 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
 
   const cleaned = applyDeterministicCleanup(target);
   const subtracted = applySubtractionCut(cleaned);
-
   const proposals: RewriteProposal[] = [];
 
-  if (cleaned !== target) {
+  if (mode === "escena") {
+    proposals.push(
+      ...buildLocalBridgeScenes(
+        paragraph || target,
+        secondParagraph || "",
+        voice
+      )
+    );
+  } else if (mode === "parafrasis") {
+    const para = applyParaphraseVariant(cleaned);
     proposals.push({
-      id: "local-manual-v1",
-      label:
-        mode === "lexico"
-          ? "Depuración léxica y ortotipografía RAE"
-          : "Pulido fiel al Manual v1.0",
-      text: cleaned,
+      id: "local-parafrasis-1",
+      label: "Paráfrasis fiel al Manual v1.0",
+      text: para !== target ? para : cleaned,
       rationale:
-        "Corrige calcos, preferencias léxicas (§3 y §8), posesivos redundantes y signos ortotipográficos de la RAE (§6–§7) preservando la cadencia original.",
+        "Reformula la sintaxis y renueva piezas léxicas conservando intactos los hechos y la norma RAE.",
     });
-  }
+    if (cleaned !== para) {
+      proposals.push({
+        id: "local-parafrasis-2",
+        label: "Paráfrasis directa depurada",
+        text: cleaned,
+        rationale:
+          "Mantiene el orden lógico original sustituyendo únicamente los giros ajenos a la narrativa de deslinde.",
+      });
+    }
+  } else if (mode === "ampliacion") {
+    proposals.push({
+      id: "local-ampliacion-1",
+      label: "Ampliación escénica contenida",
+      text: applyScenicExpansion(cleaned),
+      rationale:
+        "Expande el pasaje mediante un apunte físico y sonoro observable, evitando adjetivación emocional o explicaciones.",
+    });
+    if (cleaned !== target) {
+      proposals.push({
+        id: "local-ampliacion-base",
+        label: "Base depurada lista para expandir",
+        text: cleaned,
+        rationale:
+          "Limpia primero el pasaje de calcos y signos impropios para que puedas sumar el detalle exacto de tu escena.",
+      });
+    }
+  } else if (mode === "reduccion") {
+    const tight = applyTightReduction(cleaned);
+    proposals.push({
+      id: "local-reduccion-1",
+      label: "Reducción seca por sustracción",
+      text: tight,
+      rationale:
+        "Poda incisos prescindibles, adverbios y redundancias manteniendo el núcleo narrativo del pasaje.",
+    });
+    if (subtracted !== tight) {
+      proposals.push({
+        id: "local-reduccion-2",
+        label: "Recorte moderado",
+        text: subtracted,
+        rationale:
+          "Aligera la frase sin eliminar cláusulas subordinadas que puedan aportar ritmo a la escena.",
+      });
+    }
+  } else {
+    if (cleaned !== target) {
+      proposals.push({
+        id: "local-manual-v1",
+        label:
+          mode === "lexico"
+            ? "Depuración léxica y ortotipografía RAE"
+            : "Pulido fiel al Manual v1.0",
+        text: cleaned,
+        rationale:
+          "Corrige calcos, preferencias léxicas (§3 y §8), posesivos redundantes y signos ortotipográficos de la RAE (§6–§7) preservando la cadencia original.",
+      });
+    }
 
-  if (subtracted !== cleaned && subtracted !== target) {
-    proposals.push({
-      id: "local-sustraccion",
-      label: "Corte sobrio por sustracción",
-      text: subtracted,
-      rationale:
-        "Aplica la economía de la narrativa de deslinde (§1–§2): elimina incisos explicativos y aligera el ritmo sin alterar el sentido.",
-    });
-  }
+    if (subtracted !== cleaned && subtracted !== target) {
+      proposals.push({
+        id: "local-sustraccion",
+        label: "Corte sobrio por sustracción",
+        text: subtracted,
+        rationale:
+          "Aplica la economía de la narrativa de deslinde (§1–§2): elimina incisos explicativos y aligera el ritmo sin alterar el sentido.",
+      });
+    }
 
-  if (proposals.length === 0) {
-    proposals.push({
-      id: "local-conservador",
-      label: "Versión revisada (sin vicios automáticos detectados)",
-      text: target,
-      rationale:
-        "El motor local no halló calcos ni faltas ortotipográficas evidentes en este fragmento. Puedes editarlo directamente o afinar la cadencia según tu intención escénica.",
-    });
+    if (proposals.length === 0) {
+      proposals.push({
+        id: "local-conservador",
+        label: "Versión revisada (sin vicios automáticos detectados)",
+        text: target,
+        rationale:
+          "El motor local no halló calcos ni faltas ortotipográficas evidentes en este fragmento. Puedes editarlo directamente o afinar la cadencia según tu intención escénica.",
+      });
+    }
   }
 
   const focusNote =
@@ -607,10 +741,22 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
       ? ` Enfoque priorizado: ${focusChips.join(", ")}.`
       : "";
 
+  const modeLead: Record<AnalysisMode, string> = {
+    estilo: "Diagnóstico estilístico local.",
+    lexico: "Auditoría léxica local.",
+    parafrasis: "Propuesta de paráfrasis local bajo la norma RAE.",
+    ampliacion: "Propuesta de ampliación escénica local.",
+    reduccion: "Propuesta de reducción por sustracción local.",
+    escena: "Propuestas locales de escena intermedia para enlazar los dos párrafos seleccionados.",
+    aclaracion: "Aclaración editorial local.",
+  };
+
   const diagnosis =
-    findings.length > 0
-      ? `El análisis local identificó ${findings.length} hallazgo(s) conforme al Manual de estilo literario (v1.0). ${rhythm.bandSummary}${focusNote}`
-      : `El pasaje presenta buena limpieza normativa y léxica según las reglas automáticas del Manual v1.0. ${rhythm.bandSummary}${focusNote}`;
+    mode === "escena"
+      ? `${modeLead[mode]} Puedes editar cualquiera de los borradores antes de insertarlo entre ambos párrafos.${focusNote}`
+      : findings.length > 0
+        ? `${modeLead[mode]} Se identificaron ${findings.length} hallazgo(s) conforme al Manual de estilo literario (v1.0). ${rhythm.bandSummary}${focusNote}`
+        : `${modeLead[mode]} El pasaje presenta buena limpieza normativa según las reglas automáticas del Manual v1.0. ${rhythm.bandSummary}${focusNote}`;
 
   let answer: string | undefined;
   if (mode === "aclaracion") {
