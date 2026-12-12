@@ -46,7 +46,7 @@ export function ManualModal({
                 id="manual-modal-title"
                 className="text-base font-semibold text-tinta"
               >
-                Manual de estilo de Moris Polanco (v1.8)
+                Manual de estilo de Moris Polanco (v1.9)
               </h2>
               <p className="text-xs text-tinta/60">
                 La escritura que conmueve · Norma panhispánica y español de Guatemala
@@ -215,6 +215,44 @@ export function ManualModal({
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="pt-2">
+                <h3 className="text-sm font-semibold text-tinta">
+                  Capítulo 20 · Enseñanzas de autores contemporáneos (v1.9)
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-tinta/70">
+                  Principios de taller sin citas de oído (regla 19.10): qué
+                  aprender de su oficio sin imitar sus manierismos.
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {MANUAL_SECTIONS.maestrosContemporaneos.map((mcItem) => (
+                    <div
+                      key={mcItem.autor}
+                      className="rounded-xl border border-piedra bg-white p-3.5"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <span className="text-sm font-semibold text-tinta">
+                          {mcItem.autor}
+                        </span>
+                        <span className="text-[11px] font-medium text-violeta">
+                          {mcItem.eje}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] italic text-tinta/60">
+                        {mcItem.obras}
+                      </p>
+                      <p className="mt-2 text-xs leading-relaxed text-tinta/85">
+                        {mcItem.leccion}
+                      </p>
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-snug text-tinta/75">
+                        {mcItem.reglas.map((r) => (
+                          <li key={r}>{r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}

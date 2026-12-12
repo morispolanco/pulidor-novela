@@ -9,9 +9,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Pulidor de novela — Taller editorial (Manual v1.8)",
+  title: "Pulidor de novela — Taller editorial (Manual v1.9)",
   description:
-    "Taller editorial para escritores de ficción basado en el Manual de estilo de Moris Polanco (v1.8 · La escritura que conmueve).",
+    "Taller editorial para escritores de ficción basado en el Manual de estilo de Moris Polanco (v1.9 · La escritura que conmueve).",
 };
 
 export default function RootLayout({

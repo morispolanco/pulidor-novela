@@ -123,7 +123,7 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
     category: "Expresión que conviene evitar",
     section: "Cap. 3.2–3.3",
     explanation:
-      "Fórmula descartada en la voz del Manual v1.8. Prefiere preposiciones limpias («en», «con base en», «ante») o verbos en primera persona sobrios («creo», «me parece»).",
+      "Fórmula descartada en la voz del Manual v1.9. Prefiere preposiciones limpias («en», «con base en», «ante») o verbos en primera persona sobrios («creo», «me parece»).",
     suggestion: "Sustituir por una fórmula directa y concreta",
   },
   {
@@ -656,7 +656,7 @@ function buildLocalBridgeScenes(
       label: "Escena puente de tensión y subtexto",
       text: sceneTwo,
       rationale:
-        "Refuerza la transición mediante gestos observables y distancia narrativa conforme al Manual v1.8.",
+        "Refuerza la transición mediante gestos observables y distancia narrativa conforme al Manual v1.9.",
     },
   ];
 }
@@ -732,7 +732,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
     const para = applyParaphraseVariant(cleaned);
     proposals.push({
       id: "local-parafrasis-1",
-      label: "Paráfrasis fiel al Manual v1.8",
+      label: "Paráfrasis fiel al Manual v1.9",
       text: para !== target ? para : cleaned,
       rationale:
         "Reformula la sintaxis y renueva piezas léxicas conservando intactos los hechos y la norma RAE.",
@@ -743,7 +743,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         label: "Paráfrasis directa depurada",
         text: cleaned,
         rationale:
-          "Mantiene el orden lógico original aplicando la economía verbal y la contención del Manual v1.8.",
+          "Mantiene el orden lógico original aplicando la economía verbal y la contención del Manual v1.9.",
       });
     }
   } else if (mode === "ampliacion") {
@@ -788,7 +788,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         label:
           mode === "lexico"
             ? "Depuración léxica y ortotipografía RAE"
-            : "Pulido fiel al Manual v1.8",
+            : "Pulido fiel al Manual v1.9",
         text: cleaned,
         rationale:
           "Corrige calcos, preferencias léxicas (§3 y §8), posesivos redundantes y signos ortotipográficos de la RAE (§6–§7) preservando la cadencia original.",
@@ -835,8 +835,8 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
     mode === "escena"
       ? `${modeLead[mode]} Puedes editar cualquiera de los borradores antes de insertarlo entre ambos párrafos.${focusNote}`
       : findings.length > 0
-        ? `${modeLead[mode]} Se identificaron ${findings.length} hallazgo(s) conforme al Manual de estilo de Moris Polanco (v1.8). ${rhythm.bandSummary}${focusNote}`
-        : `${modeLead[mode]} El pasaje presenta buena limpieza normativa según las reglas automáticas del Manual v1.8. ${rhythm.bandSummary}${focusNote}`;
+        ? `${modeLead[mode]} Se identificaron ${findings.length} hallazgo(s) conforme al Manual de estilo de Moris Polanco (v1.9). ${rhythm.bandSummary}${focusNote}`
+        : `${modeLead[mode]} El pasaje presenta buena limpieza normativa según las reglas automáticas del Manual v1.9. ${rhythm.bandSummary}${focusNote}`;
 
   let answer: string | undefined;
   if (mode === "aclaracion") {
@@ -850,7 +850,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         : "• No se detectaron infracciones normativas ni calcos obvios en el fragmento.";
     answer = `${
       q ? `Respecto a tu consulta («${q}»):\n\n` : ""
-    }Desde el Manual v1.8 (La escritura que conmueve), conviene revisar primero qué sostiene la escena sin subrayados ni explicaciones:\n${summaryPoints}\n\nPulso rítmico: ${rhythm.bandSummary}`;
+    }Desde el Manual v1.9 (La escritura que conmueve), conviene revisar primero qué sostiene la escena sin subrayados ni explicaciones:\n${summaryPoints}\n\nPulso rítmico: ${rhythm.bandSummary}`;
   }
 
   return {

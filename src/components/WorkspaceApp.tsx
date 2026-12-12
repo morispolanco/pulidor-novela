@@ -11,8 +11,11 @@ import { ManualModal } from "@/components/ManualModal";
 import { PasteModal } from "@/components/PasteModal";
 import { IntegrateNovelModal } from "@/components/IntegrateNovelModal";
 import {
+  cleanChapterHeading,
   extractChaptersFromParagraphs,
+  isChapterHeadingLine,
   splitNovelIntoParagraphsPreservingChapters,
+  type DetectedChapter,
 } from "@/lib/chapter-utils";
 import { SaveVersionModal } from "@/components/SaveVersionModal";
 import { ExportModal } from "@/components/ExportModal";
@@ -131,6 +134,8 @@ export function WorkspaceApp() {
   const [activeChapterIndex, setActiveChapterIndex] = useState(0);
   const [saveVersionModalOpen, setSaveVersionModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<"full" | "chapter">("full");
+  const [exportChapterIndex, setExportChapterIndex] = useState(0);
   const [savingVersion, setSavingVersion] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(
     null
@@ -1163,7 +1168,7 @@ export function WorkspaceApp() {
   function handleExportJson() {
     const payload = {
       app: "Pulidor de novela",
-      manualVersion: "v1.8 · La escritura que conmueve",
+      manualVersion: "v1.9 · La escritura que conmueve",
       exportedAt: new Date().toISOString(),
       title,
       paragraphs,
@@ -1223,7 +1228,15 @@ export function WorkspaceApp() {
         onUploadFile={(file) => void handleUploadFile(file)}
         onOpenPaste={() => setPasteModalOpen(true)}
         onOpenSaveVersion={() => setSaveVersionModalOpen(true)}
-        onOpenExport={() => setExportModalOpen(true)}
+        onOpenExport={() => {
+          setExportScope(
+            detectedChapters.length > 1 && chapterViewMode === "chapters"
+              ? "chapter"
+              : "full"
+          );
+          setExportChapterIndex(activeChapterIndex);
+          setExportModalOpen(true);
+        }}
         onLogout={() => void handleLogout()}
       />
 
@@ -1258,6 +1271,11 @@ export function WorkspaceApp() {
             if (target) setLastParagraphIndex(target.startParagraph);
           }}
           onOpenIntegrateModal={() => setIntegrateModalOpen(true)}
+          onOpenExportChapter={(chIdx) => {
+            setExportScope("chapter");
+            setExportChapterIndex(chIdx);
+            setExportModalOpen(true);
+          }}
           onChangeTitle={(nextTitle) => {
             pushDebouncedUndoSnapshot("title", "Edición del título");
             setTitle(nextTitle);
@@ -1524,11 +1542,93 @@ export function WorkspaceApp() {
 
       <ExportModal
         open={exportModalOpen}
+        chapters={detectedChapters}
+        initialScope={exportScope}
+        initialChapterIndex={exportChapterIndex}
         onClose={() => setExportModalOpen(false)}
         onExportTxt={handleExportTxt}
         onExportMd={handleExportMd}
         onExportJson={handleExportJson}
         onExportPdf={handleExportPdf}
+        onExportChapterTxt={(chapter: DetectedChapter) => {
+          const slice = paragraphs.slice(
+            chapter.startParagraph,
+            chapter.endParagraph
+          );
+          const content = `${slice.join("\n\n")}\n`;
+          const base = `${sanitizeFilename(title)}-cap-${chapter.number}-${sanitizeFilename(chapter.title)}`;
+          const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${base}.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          pushToast(`Capítulo «${chapter.title}» exportado en .txt.`, "success");
+        }}
+        onExportChapterMd={(chapter: DetectedChapter) => {
+          const slice = paragraphs.slice(
+            chapter.startParagraph,
+            chapter.endParagraph
+          );
+          const lines = slice.map((p, idx) =>
+            idx === 0 && isChapterHeadingLine(p)
+              ? `# ${cleanChapterHeading(p)}`
+              : p
+          );
+          const content = `${lines.join("\n\n")}\n`;
+          const base = `${sanitizeFilename(title)}-cap-${chapter.number}-${sanitizeFilename(chapter.title)}`;
+          const blob = new Blob([content], {
+            type: "text/markdown;charset=utf-8",
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${base}.md`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          pushToast(`Capítulo «${chapter.title}» exportado en .md.`, "success");
+        }}
+        onExportChapterPdf={(chapter: DetectedChapter) => {
+          const slice = paragraphs.slice(
+            chapter.startParagraph,
+            chapter.endParagraph
+          );
+          const bodyParagraphs =
+            slice.length > 0 && isChapterHeadingLine(slice[0])
+              ? slice.slice(1)
+              : slice;
+          exportManuscriptToVectorPdf(
+            `${title.trim() || "Novela"} — ${chapter.title}`,
+            bodyParagraphs.length > 0 ? bodyParagraphs : slice,
+            user?.name
+          );
+          pushToast(
+            `PDF vectorial del capítulo «${chapter.title}» generado.`,
+            "success"
+          );
+        }}
+        onCopyChapter={(chapter: DetectedChapter) => {
+          const slice = paragraphs.slice(
+            chapter.startParagraph,
+            chapter.endParagraph
+          );
+          void navigator.clipboard
+            .writeText(slice.join("\n\n"))
+            .then(() =>
+              pushToast(
+                `Capítulo «${chapter.title}» copiado al portapapeles.`,
+                "success"
+              )
+            )
+            .catch(() =>
+              pushToast("No se pudo copiar automáticamente.", "warning")
+            );
+        }}
       />
 
       <ConfirmModal

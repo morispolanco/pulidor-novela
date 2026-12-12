@@ -283,4 +283,90 @@ export const MANUAL_SECTIONS = {
       leccion: "La emoción del pensamiento: una idea con ritmo, pausas y cuerpo.",
     },
   ],
+  maestrosContemporaneos: [
+    {
+      autor: "Miguel Delibes",
+      obras: "El camino, Cinco horas con Mario, Los santos inocentes",
+      eje: "Exactitud léxica y oralidad sin caricatura",
+      leccion:
+        "Llamar a cada árbol, herramienta y oficio por su nombre justo; dejar que el personaje se delate solo en su habla sin intervención moral del narrador.",
+      reglas: [
+        "Busca el sustantivo exacto antes de añadir un adjetivo explicativo.",
+        "Evita la exageración folclórica: bastan la cadencia sintáctica y tres o cuatro palabras vivas.",
+        "No subrayes la ironía desde fuera: deja que el habla del personaje haga el trabajo.",
+      ],
+    },
+    {
+      autor: "Gabriel García Márquez",
+      obras: "El coronel no tiene quien le escriba, Cien años de soledad, Crónica de una muerte anunciada",
+      eje: "Naturalidad imperturbable y peso del cierre",
+      leccion:
+        "Contar lo extraordinario o terrible con sintaxis llana; anclar conflictos abstractos en objetos físicos recurrentes y cerrar sin explicación.",
+      reglas: [
+        "Cuanto más extraño o duro sea el hecho, más serena y concreta debe ser la frase.",
+        "Ancla la espera, la pobreza o el duelo en objetos físicos recurrentes.",
+        "Cierra la escena con una imagen o réplica seca; no expliques después del golpe.",
+      ],
+    },
+    {
+      autor: "Mario Vargas Llosa",
+      obras: "La ciudad y los perros, La casa verde, Conversación en La Catedral, La fiesta del Chivo",
+      eje: "Arquitectura de la escena y dato escondido",
+      leccion:
+        "Dominio del orden narrativo (sjuzhet), el dato escondido para tensar la lectura y los vasos comunicantes entre planos temporales.",
+      reglas: [
+        "Antes de añadir adjetivos a una escena plana, revisa qué dato conviene retrasar.",
+        "Pon en fricción dos planos temporales cuando el relato cronológico pierda tensión.",
+        "Asegura rigor geométrico en cada cambio de narrador o plano para no confundir por descuido.",
+      ],
+    },
+    {
+      autor: "Miguel Ángel Asturias",
+      obras: "El Señor Presidente, Hombres de maíz, Leyendas de Guatemala",
+      eje: "El español de Guatemala como literatura mayor",
+      leccion:
+        "El habla guatemalteca entra por la puerta grande sostenida en oído, cadencia y sintaxis viva, sin cursivas ni glosas entre paréntesis.",
+      reglas: [
+        "Escribe el español de Guatemala en redonda, sin disculpas ni traducciones internas.",
+        "Escucha la música de las frases en voz alta: el oído da forma a la prosa.",
+        "Distingue entre riqueza rítmica y exceso barroco que detiene la escena.",
+      ],
+    },
+    {
+      autor: "Ernesto Sábato",
+      obras: "El túnel, Sobre héroes y tumbas",
+      eje: "Confesión seca y primera persona poco fiable",
+      leccion:
+        "La frialdad razonadora de un personaje obsesionado inquieta más que el desborde patético; un solo motivo visual concentra la angustia.",
+      reglas: [
+        "En primera persona, la lucidez fría sobre una herida conmueve más que la queja explícita.",
+        "Construye hondura en la contradicción entre lo que el narrador afirma y lo que hace.",
+        "Concentra la obsesión en un motivo visual concreto y recurrente.",
+      ],
+    },
+    {
+      autor: "Jorge Luis Borges",
+      obras: "Ficciones, El Aleph",
+      eje: "Poda absoluta y emoción del rigor",
+      leccion:
+        "Economía verbal extrema, adjetivación exacta o desplazada, ficción tratada con rigor de documento y emoción intelectual sobria.",
+      reglas: [
+        "Tacha todo adjetivo y adverbio prescindible: si la frase sobrevive sin él, sobraba.",
+        "Confía en el pudor y la sobriedad: la inteligencia contenida deja emoción duradera.",
+        "Narra lo insólito o intenso con tono sereno y precisión documental.",
+      ],
+    },
+    {
+      autor: "Arturo Pérez-Reverte",
+      obras: "El club Dumas, El capitán Alatriste, Territorio comanche, El pintor de batallas",
+      eje: "Pulso de escena, documentación invisible y diálogo seco",
+      leccion:
+        "Integrar la documentación técnica o histórica en la acción sin sermones enciclopédicos; diálogos cortantes con subtexto y códigos morales sobrios.",
+      reglas: [
+        "Documenta diez veces más de lo que escribes y deja solo el detalle que mueve la escena.",
+        "Usa el diálogo para el choque de voluntades y el subtexto, nunca para resumir al lector.",
+        "Muestra la estatura moral mediante acciones discretas, no discursos edificantes.",
+      ],
+    },
+  ],
 };

@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   List,
+  Download,
 } from "lucide-react";
 import type { HighlightItem } from "@/types/editorial";
 import {
@@ -62,6 +63,7 @@ interface ManuscriptColumnProps {
   onChangeChapterViewMode: (mode: "chapters" | "integrated") => void;
   onSelectChapterIndex: (index: number) => void;
   onOpenIntegrateModal: () => void;
+  onOpenExportChapter: (chapterIndex: number) => void;
   onChangeTitle: (nextTitle: string) => void;
   onChangeEditorMode: (mode: "highlight" | "edit") => void;
   onUndo: () => void;
@@ -154,6 +156,7 @@ export function ManuscriptColumn({
   onChangeChapterViewMode,
   onSelectChapterIndex,
   onOpenIntegrateModal,
+  onOpenExportChapter,
   onChangeTitle,
   onChangeEditorMode,
   onUndo,
@@ -513,6 +516,18 @@ export function ManuscriptColumn({
                   </div>
                 )}
 
+                {chapterViewMode === "chapters" && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExportChapter(safeChapterIdx)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-piedra bg-white px-2.5 py-1.5 text-xs font-medium text-tinta transition hover:border-violeta/45 hover:bg-pergamino"
+                    title="Exportar únicamente este capítulo (.txt, .md o .pdf)"
+                  >
+                    <Download className="h-3.5 w-3.5 text-violeta" />
+                    Exportar capítulo
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={onOpenIntegrateModal}
@@ -578,32 +593,45 @@ export function ManuscriptColumn({
                       h.paragraphIndex < ch.endParagraph
                   );
                   return (
-                    <button
+                    <div
                       key={`idx-${ch.index}-${ch.startParagraph}`}
-                      type="button"
-                      onClick={() => {
-                        onSelectChapterIndex(ch.index);
-                        setShowChapterIndex(false);
-                      }}
-                      className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                      className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
                         isCurrent
                           ? "border-violeta bg-violeta/[0.06]"
                           : "border-piedra bg-white hover:border-violeta/40"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-semibold text-tinta">
-                          {ch.number}. {ch.title}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-tinta/55">
-                          {ch.wordCount} pal.
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-tinta/60">
-                        {ch.paragraphCount} párrafo(s) · {chHighlights.length}{" "}
-                        subrayado(s)
-                      </p>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectChapterIndex(ch.index);
+                          setShowChapterIndex(false);
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-semibold text-tinta">
+                            {ch.number}. {ch.title}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-tinta/55">
+                            {ch.wordCount} pal.
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-tinta/60">
+                          {ch.paragraphCount} párrafo(s) · {chHighlights.length}{" "}
+                          subrayado(s)
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenExportChapter(ch.index)}
+                        className="shrink-0 rounded-lg p-1.5 text-tinta/50 transition hover:bg-pergamino hover:text-violeta"
+                        title={`Exportar «${ch.title}» por separado`}
+                        aria-label={`Exportar ${ch.title}`}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
