@@ -9,6 +9,11 @@ import { SideWorkshop, type WorkshopTab } from "@/components/SideWorkshop";
 import { NovelsModal } from "@/components/NovelsModal";
 import { ManualModal } from "@/components/ManualModal";
 import { PasteModal } from "@/components/PasteModal";
+import { IntegrateNovelModal } from "@/components/IntegrateNovelModal";
+import {
+  extractChaptersFromParagraphs,
+  splitNovelIntoParagraphsPreservingChapters,
+} from "@/lib/chapter-utils";
 import { SaveVersionModal } from "@/components/SaveVersionModal";
 import { ExportModal } from "@/components/ExportModal";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -119,6 +124,11 @@ export function WorkspaceApp() {
   const [novelsModalOpen, setNovelsModalOpen] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
+  const [integrateModalOpen, setIntegrateModalOpen] = useState(false);
+  const [chapterViewMode, setChapterViewMode] = useState<
+    "chapters" | "integrated"
+  >("chapters");
+  const [activeChapterIndex, setActiveChapterIndex] = useState(0);
   const [saveVersionModalOpen, setSaveVersionModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [savingVersion, setSavingVersion] = useState(false);
@@ -139,6 +149,17 @@ export function WorkspaceApp() {
   const redoHandlerRef = useRef<() => void>(() => {});
 
   const wordCount = useMemo(() => countWords(paragraphs), [paragraphs]);
+  const detectedChapters = useMemo(
+    () => extractChaptersFromParagraphs(paragraphs),
+    [paragraphs]
+  );
+
+  function focusChapterContainingParagraph(paragraphIdx: number) {
+    const found = detectedChapters.find(
+      (c) => paragraphIdx >= c.startParagraph && paragraphIdx < c.endParagraph
+    );
+    if (found) setActiveChapterIndex(found.index);
+  }
 
   const activeHighlight = useMemo(
     () => highlights.find((h) => h.id === activeHighlightId) ?? null,
@@ -939,10 +960,14 @@ export function WorkspaceApp() {
 
     try {
       const raw = await file.text();
-      const cleanName = file.name.replace(/\.(txt|md)$/i, "").trim();
-      const parsedParagraphs = splitTextIntoParagraphs(raw);
+      const cleanName = file.name.replace(/\.(txt|md|markdown)$/i, "").trim();
+      const { paragraphs: parsedParagraphs, detectedNovelTitle } =
+        splitNovelIntoParagraphsPreservingChapters(raw);
+      const chaptersFound = extractChaptersFromParagraphs(parsedParagraphs);
       pushUndoSnapshot("Carga de archivo");
-      if (cleanName) setTitle(cleanName);
+      if (detectedNovelTitle || cleanName) {
+        setTitle(detectedNovelTitle || cleanName);
+      }
       setParagraphs(parsedParagraphs);
       setHighlights([]);
       setActiveHighlightId(null);
@@ -950,20 +975,38 @@ export function WorkspaceApp() {
       setSceneBridge(null);
       setSelectedParagraphIndices([]);
       setAnalysisResult(null);
-      pushToast(
-        `Archivo «${file.name}» cargado (${parsedParagraphs.length} párrafos).`,
-        "success"
-      );
+      setActiveChapterIndex(0);
+      if (chaptersFound.length > 1) {
+        setChapterViewMode("chapters");
+        pushToast(
+          `Novela «${file.name}» cargada en ${chaptersFound.length} capítulos por separado (${parsedParagraphs.length} párrafos).`,
+          "success"
+        );
+      } else {
+        pushToast(
+          `Archivo «${file.name}» cargado (${parsedParagraphs.length} párrafos).`,
+          "success"
+        );
+      }
     } catch {
       pushToast("No se pudo leer el archivo seleccionado.", "error");
     }
   }
 
-  function handlePasteText(rawText: string, mode: "replace" | "append") {
-    const incoming = splitTextIntoParagraphs(rawText);
+  function handlePasteText(
+    rawText: string,
+    mode: "replace" | "append",
+    detectedTitle?: string
+  ) {
+    const { paragraphs: incoming, detectedNovelTitle } =
+      splitNovelIntoParagraphsPreservingChapters(rawText);
     pushUndoSnapshot("Pegado de texto");
 
     if (mode === "replace") {
+      const chaptersFound = extractChaptersFromParagraphs(incoming);
+      if (detectedTitle || detectedNovelTitle) {
+        setTitle(detectedTitle || detectedNovelTitle || title);
+      }
       setParagraphs(incoming);
       setHighlights([]);
       setActiveHighlightId(null);
@@ -971,10 +1014,29 @@ export function WorkspaceApp() {
       setSceneBridge(null);
       setSelectedParagraphIndices([]);
       setAnalysisResult(null);
-      pushToast(`Texto reemplazado (${incoming.length} párrafos).`, "success");
+      setActiveChapterIndex(0);
+      if (chaptersFound.length > 1) {
+        setChapterViewMode("chapters");
+        pushToast(
+          `Novela cargada en ${chaptersFound.length} capítulos por separado (${incoming.length} párrafos).`,
+          "success"
+        );
+      } else {
+        pushToast(`Texto reemplazado (${incoming.length} párrafos).`, "success");
+      }
     } else {
-      setParagraphs((prev) => [...prev, ...incoming]);
-      pushToast(`Se añadieron ${incoming.length} párrafos al final.`, "success");
+      const combined = [...paragraphs, ...incoming];
+      const chaptersFound = extractChaptersFromParagraphs(combined);
+      setParagraphs(combined);
+      if (chaptersFound.length > 1) {
+        setChapterViewMode("chapters");
+        pushToast(
+          `Se añadieron ${incoming.length} párrafos (${chaptersFound.length} capítulos en total).`,
+          "success"
+        );
+      } else {
+        pushToast(`Se añadieron ${incoming.length} párrafos al final.`, "success");
+      }
     }
   }
 
@@ -1180,6 +1242,22 @@ export function WorkspaceApp() {
           lastUndoLabel={undoStack[undoStack.length - 1]?.label}
           lastRedoLabel={redoStack[redoStack.length - 1]?.label}
           editorMode={editorMode}
+          chapters={detectedChapters}
+          chapterViewMode={chapterViewMode}
+          activeChapterIndex={activeChapterIndex}
+          onChangeChapterViewMode={(nextMode) => {
+            setChapterViewMode(nextMode);
+            setSelectedParagraphIndices([]);
+            setSceneBridge(null);
+          }}
+          onSelectChapterIndex={(nextIdx) => {
+            setActiveChapterIndex(nextIdx);
+            setSelectedParagraphIndices([]);
+            setSceneBridge(null);
+            const target = detectedChapters[nextIdx];
+            if (target) setLastParagraphIndex(target.startParagraph);
+          }}
+          onOpenIntegrateModal={() => setIntegrateModalOpen(true)}
           onChangeTitle={(nextTitle) => {
             pushDebouncedUndoSnapshot("title", "Edición del título");
             setTitle(nextTitle);
@@ -1192,6 +1270,9 @@ export function WorkspaceApp() {
             setSceneBridge(null);
             setSelectedParagraphIndices([]);
             setActiveHighlightId(h.id);
+            if (detectedChapters.length > 1 && chapterViewMode === "chapters") {
+              focusChapterContainingParagraph(h.paragraphIndex);
+            }
             setLastParagraphIndex(h.paragraphIndex);
             setWorkshopTab("consulta");
             setInlineEditOpen(false);
@@ -1220,7 +1301,30 @@ export function WorkspaceApp() {
           }}
           onAddParagraph={() => {
             pushUndoSnapshot("Nuevo párrafo añadido");
-            setParagraphs((prev) => [...prev, ""]);
+            if (
+              detectedChapters.length > 1 &&
+              chapterViewMode === "chapters"
+            ) {
+              const ch =
+                detectedChapters[
+                  Math.min(activeChapterIndex, detectedChapters.length - 1)
+                ];
+              const insertAt = ch ? ch.endParagraph : paragraphs.length;
+              setParagraphs((prev) => [
+                ...prev.slice(0, insertAt),
+                "",
+                ...prev.slice(insertAt),
+              ]);
+              setHighlights((prev) =>
+                prev.map((h) =>
+                  h.paragraphIndex >= insertAt
+                    ? { ...h, paragraphIndex: h.paragraphIndex + 1 }
+                    : h
+                )
+              );
+            } else {
+              setParagraphs((prev) => [...prev, ""]);
+            }
           }}
           onDeleteParagraph={(idx) => {
             pushUndoSnapshot(`Eliminación del párrafo ${idx + 1}`);
@@ -1352,6 +1456,63 @@ export function WorkspaceApp() {
         open={pasteModalOpen}
         onClose={() => setPasteModalOpen(false)}
         onApplyText={handlePasteText}
+      />
+
+      <IntegrateNovelModal
+        open={integrateModalOpen}
+        title={title}
+        paragraphs={paragraphs}
+        chapters={detectedChapters}
+        onCopyIntegrated={(txt) => {
+          void navigator.clipboard
+            .writeText(txt)
+            .then(() =>
+              pushToast("Novela integrada copiada al portapapeles.", "success")
+            )
+            .catch(() =>
+              pushToast("No se pudo copiar automáticamente.", "warning")
+            );
+        }}
+        onDownloadIntegratedTxt={(txt) => {
+          const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${sanitizeFilename(title)}-integrada.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          pushToast("Novela integrada (.txt) descargada.", "success");
+        }}
+        onDownloadIntegratedMd={(md) => {
+          const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${sanitizeFilename(title)}-integrada.md`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          pushToast("Novela integrada (.md) descargada.", "success");
+        }}
+        onExportIntegratedPdf={(integratedParagraphs) => {
+          exportManuscriptToVectorPdf(title, integratedParagraphs, user?.name);
+          pushToast("PDF vectorial de la novela integrada generado.", "success");
+        }}
+        onApplyReorderedChapters={(newParagraphs) => {
+          pushUndoSnapshot("Reordenación de capítulos");
+          setParagraphs(newParagraphs);
+          setHighlights([]);
+          setActiveHighlightId(null);
+          setActiveChapterIndex(0);
+          pushToast("Nuevo orden de capítulos aplicado al manuscrito.", "success", {
+            label: "Deshacer",
+            onClick: () => undoHandlerRef.current(),
+          });
+        }}
+        onClose={() => setIntegrateModalOpen(false)}
       />
 
       <SaveVersionModal

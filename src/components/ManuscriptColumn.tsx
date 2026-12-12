@@ -13,8 +13,17 @@ import {
   Square,
   Layers,
   X,
+  BookOpen,
+  BookCheck,
+  ChevronLeft,
+  ChevronRight,
+  List,
 } from "lucide-react";
 import type { HighlightItem } from "@/types/editorial";
+import {
+  isChapterHeadingLine,
+  type DetectedChapter,
+} from "@/lib/chapter-utils";
 import { FloatingToolbar, type FloatingAction } from "@/components/FloatingToolbar";
 
 interface PendingSelection {
@@ -47,6 +56,12 @@ interface ManuscriptColumnProps {
   lastUndoLabel?: string;
   lastRedoLabel?: string;
   editorMode: "highlight" | "edit";
+  chapters: DetectedChapter[];
+  chapterViewMode: "chapters" | "integrated";
+  activeChapterIndex: number;
+  onChangeChapterViewMode: (mode: "chapters" | "integrated") => void;
+  onSelectChapterIndex: (index: number) => void;
+  onOpenIntegrateModal: () => void;
   onChangeTitle: (nextTitle: string) => void;
   onChangeEditorMode: (mode: "highlight" | "edit") => void;
   onUndo: () => void;
@@ -133,6 +148,12 @@ export function ManuscriptColumn({
   lastUndoLabel,
   lastRedoLabel,
   editorMode,
+  chapters,
+  chapterViewMode,
+  activeChapterIndex,
+  onChangeChapterViewMode,
+  onSelectChapterIndex,
+  onOpenIntegrateModal,
   onChangeTitle,
   onChangeEditorMode,
   onUndo,
@@ -148,6 +169,7 @@ export function ManuscriptColumn({
   onDeleteParagraph,
   onFocusParagraph,
 }: ManuscriptColumnProps) {
+  const [showChapterIndex, setShowChapterIndex] = useState(false);
   const [pendingSelection, setPendingSelection] =
     useState<PendingSelection | null>(null);
   const [pendingMultiSelection, setPendingMultiSelection] =
@@ -283,6 +305,22 @@ export function ManuscriptColumn({
       ? [...selectedParagraphIndices].sort((a, b) => a - b)
       : null;
 
+  const hasMultipleChapters = chapters.length > 1;
+  const safeChapterIdx = Math.max(
+    0,
+    Math.min(activeChapterIndex, Math.max(0, chapters.length - 1))
+  );
+  const activeChapter = hasMultipleChapters ? chapters[safeChapterIdx] : null;
+  const visibleEntries =
+    hasMultipleChapters && chapterViewMode === "chapters" && activeChapter
+      ? paragraphs
+          .slice(activeChapter.startParagraph, activeChapter.endParagraph)
+          .map((paragraph, offset) => ({
+            paragraph,
+            idx: activeChapter.startParagraph + offset,
+          }))
+      : paragraphs.map((paragraph, idx) => ({ paragraph, idx }));
+
   return (
     <section className="lg:col-span-7">
       <div className="rounded-2xl border border-piedra bg-hoja shadow-hoja">
@@ -397,6 +435,182 @@ export function ManuscriptColumn({
           </div>
         </div>
 
+        {/* Barra de capítulos cuando la novela tiene 2 o más capítulos */}
+        {hasMultipleChapters && (
+          <div className="border-b border-piedra bg-pergamino/55 px-5 py-3 sm:px-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded-lg border border-piedra bg-hoja p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onChangeChapterViewMode("chapters")}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                      chapterViewMode === "chapters"
+                        ? "bg-violeta text-white shadow-sm"
+                        : "text-tinta/70 hover:text-tinta"
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Por capítulos ({chapters.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChapterIndex(false);
+                      onChangeChapterViewMode("integrated");
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                      chapterViewMode === "integrated"
+                        ? "bg-violeta text-white shadow-sm"
+                        : "text-tinta/70 hover:text-tinta"
+                    }`}
+                  >
+                    <BookCheck className="h-3.5 w-3.5" />
+                    Vista integrada
+                  </button>
+                </div>
+
+                {chapterViewMode === "chapters" && (
+                  <button
+                    type="button"
+                    onClick={() => setShowChapterIndex((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                      showChapterIndex
+                        ? "border-violeta bg-violeta/12 text-violeta"
+                        : "border-piedra bg-white text-tinta/75 hover:bg-hoja hover:text-tinta"
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                    Índice
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {chapterViewMode === "chapters" && (
+                  <div className="inline-flex items-center rounded-lg border border-piedra bg-white">
+                    <button
+                      type="button"
+                      disabled={safeChapterIdx <= 0}
+                      onClick={() => onSelectChapterIndex(safeChapterIdx - 1)}
+                      className="rounded-l-lg p-1.5 text-tinta/65 hover:bg-pergamino hover:text-tinta disabled:opacity-30"
+                      title="Capítulo anterior"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="px-2 text-[11px] font-medium text-tinta/75">
+                      {safeChapterIdx + 1} / {chapters.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeChapterIdx >= chapters.length - 1}
+                      onClick={() => onSelectChapterIndex(safeChapterIdx + 1)}
+                      className="rounded-r-lg p-1.5 text-tinta/65 hover:bg-pergamino hover:text-tinta disabled:opacity-30"
+                      title="Capítulo siguiente"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onOpenIntegrateModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-violeta px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-violeta/90"
+                  title="Ensamblar, reordenar, copiar o exportar todos los capítulos como novela completa"
+                >
+                  <BookCheck className="h-3.5 w-3.5" />
+                  Integrar novela
+                </button>
+              </div>
+            </div>
+
+            {chapterViewMode === "chapters" && (
+              <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {chapters.map((ch) => {
+                  const isCurrent = ch.index === safeChapterIdx;
+                  const chApplied = highlights.filter(
+                    (h) =>
+                      h.status === "applied" &&
+                      h.paragraphIndex >= ch.startParagraph &&
+                      h.paragraphIndex < ch.endParagraph
+                  ).length;
+                  return (
+                    <button
+                      key={`${ch.index}-${ch.startParagraph}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectChapterIndex(ch.index);
+                        setShowChapterIndex(false);
+                      }}
+                      title={`${ch.title} — ${ch.wordCount} palabras`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                        isCurrent
+                          ? "border-violeta bg-violeta text-white shadow-sm"
+                          : "border-piedra bg-white text-tinta/75 hover:bg-hoja hover:text-tinta"
+                      }`}
+                    >
+                      <span className="max-w-[175px] truncate">{ch.title}</span>
+                      {chApplied > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isCurrent
+                              ? "bg-white/20 text-white"
+                              : "bg-salvia text-emerald-900"
+                          }`}
+                        >
+                          {chApplied}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {chapterViewMode === "chapters" && showChapterIndex && (
+              <div className="mt-2.5 grid max-h-[240px] grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-piedra bg-hoja p-3 sm:grid-cols-2">
+                {chapters.map((ch) => {
+                  const isCurrent = ch.index === safeChapterIdx;
+                  const chHighlights = highlights.filter(
+                    (h) =>
+                      h.paragraphIndex >= ch.startParagraph &&
+                      h.paragraphIndex < ch.endParagraph
+                  );
+                  return (
+                    <button
+                      key={`idx-${ch.index}-${ch.startParagraph}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectChapterIndex(ch.index);
+                        setShowChapterIndex(false);
+                      }}
+                      className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                        isCurrent
+                          ? "border-violeta bg-violeta/[0.06]"
+                          : "border-piedra bg-white hover:border-violeta/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-tinta">
+                          {ch.number}. {ch.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-tinta/55">
+                          {ch.wordCount} pal.
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-tinta/60">
+                        {ch.paragraphCount} párrafo(s) · {chHighlights.length}{" "}
+                        subrayado(s)
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Ayuda contextual */}
         <div className="border-b border-piedra/70 bg-pergamino/45 px-5 py-2 text-[11px] text-tinta/65 sm:px-7">
           {editorMode === "highlight"
@@ -447,7 +661,8 @@ export function ManuscriptColumn({
           onMouseUp={handleManuscriptMouseUp}
           className="space-y-5 px-5 py-6 sm:px-8 sm:py-7"
         >
-          {paragraphs.map((paragraph, idx) => {
+          {visibleEntries.map(({ paragraph, idx }) => {
+            const isHeading = isChapterHeadingLine(paragraph);
             const pHighlights = highlights.filter(
               (h) => h.paragraphIndex === idx
             );
@@ -533,7 +748,11 @@ export function ManuscriptColumn({
                     else paragraphRefs.current.delete(idx);
                   }}
                   onClick={() => onFocusParagraph(idx)}
-                  className="manuscript-serif whitespace-pre-wrap text-[17px] leading-[1.85] text-tinta"
+                                    className={`manuscript-serif whitespace-pre-wrap text-tinta ${
+                    isHeading
+                      ? "text-xl font-semibold tracking-tight leading-snug pt-1"
+                      : "text-[17px] leading-[1.85]"
+                  }`}
                 >
                   {segments.map((seg, sIdx) => {
                     if (!seg.highlight) {
