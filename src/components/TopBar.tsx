@@ -61,7 +61,7 @@ export function TopBar({
             Pulidor de novela
           </span>
           <span className="hidden rounded-full border border-violeta/25 bg-violeta/10 px-2.5 py-0.5 text-[11px] font-medium text-violeta md:inline-flex">
-            Manual v1.0 · Deslinde
+            Manual v1.8 · Conmover
           </span>
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${

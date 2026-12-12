@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       [
         novelId,
         user.id,
-        "Manuscrito inicial de muestra (Manual v1.0)",
+        "Manuscrito inicial de muestra (Manual v1.8)",
         sample.title,
         JSON.stringify(sample.paragraphs),
         sample.wordCount,

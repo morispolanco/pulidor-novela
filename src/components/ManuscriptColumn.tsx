@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Undo2,
+  Redo2,
   Highlighter,
   FileEdit,
   Sparkles,
@@ -42,10 +43,14 @@ interface ManuscriptColumnProps {
   wordCount: number;
   appliedCount: number;
   undoCount: number;
+  redoCount: number;
+  lastUndoLabel?: string;
+  lastRedoLabel?: string;
   editorMode: "highlight" | "edit";
   onChangeTitle: (nextTitle: string) => void;
   onChangeEditorMode: (mode: "highlight" | "edit") => void;
   onUndo: () => void;
+  onRedo: () => void;
   onLoadSample: () => void;
   onSelectHighlight: (highlight: HighlightItem) => void;
   onSelectionAction: (
@@ -124,10 +129,14 @@ export function ManuscriptColumn({
   wordCount,
   appliedCount,
   undoCount,
+  redoCount,
+  lastUndoLabel,
+  lastRedoLabel,
   editorMode,
   onChangeTitle,
   onChangeEditorMode,
   onUndo,
+  onRedo,
   onLoadSample,
   onSelectHighlight,
   onSelectionAction,
@@ -302,19 +311,44 @@ export function ManuscriptColumn({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onUndo}
-                disabled={undoCount === 0}
-                className="inline-flex items-center gap-1 rounded-lg border border-piedra bg-white px-2.5 py-1.5 text-xs font-medium text-tinta transition hover:bg-pergamino disabled:cursor-not-allowed disabled:opacity-45"
-                title="Deshacer último cambio"
-              >
-                <Undo2 className="h-3.5 w-3.5" />
-                <span>Deshacer</span>
-                {undoCount > 0 && (
-                  <span className="text-[10px] text-tinta/55">({undoCount})</span>
-                )}
-              </button>
+              <div className="inline-flex items-center rounded-lg border border-piedra bg-white">
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={undoCount === 0}
+                  className="inline-flex items-center gap-1 rounded-l-lg px-2.5 py-1.5 text-xs font-medium text-tinta transition hover:bg-pergamino disabled:cursor-not-allowed disabled:opacity-45"
+                  title={
+                    lastUndoLabel
+                      ? `Deshacer: ${lastUndoLabel} (Ctrl+Z)`
+                      : "Deshacer último cambio (Ctrl+Z)"
+                  }
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span>Deshacer</span>
+                  {undoCount > 0 && (
+                    <span className="text-[10px] text-tinta/55">({undoCount})</span>
+                  )}
+                </button>
+                <span className="h-4 w-px bg-piedra" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={onRedo}
+                  disabled={redoCount === 0}
+                  className="inline-flex items-center gap-1 rounded-r-lg px-2 py-1.5 text-xs font-medium text-tinta transition hover:bg-pergamino disabled:cursor-not-allowed disabled:opacity-45"
+                  title={
+                    lastRedoLabel
+                      ? `Rehacer: ${lastRedoLabel} (Ctrl+Y)`
+                      : "Rehacer cambio (Ctrl+Y)"
+                  }
+                  aria-label="Rehacer cambio"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Rehacer</span>
+                  {redoCount > 0 && (
+                    <span className="text-[10px] text-tinta/55">({redoCount})</span>
+                  )}
+                </button>
+              </div>
 
               <div className="inline-flex rounded-lg border border-piedra bg-pergamino p-0.5">
                 <button

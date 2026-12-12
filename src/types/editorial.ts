@@ -133,6 +133,7 @@ export interface AnalysisResponse {
 }
 
 export interface UndoSnapshot {
+  title: string;
   paragraphs: string[];
   highlights: HighlightItem[];
   appliedCount: number;
@@ -144,6 +145,8 @@ export interface ToastItem {
   id: string;
   message: string;
   tone: "info" | "success" | "warning" | "error";
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export const AI_MODELS = [
@@ -183,9 +186,9 @@ export const NARRATIVE_VOICES: { id: NarrativeVoice; label: string; hint: string
 ];
 
 export const FOCUS_CHIPS: { id: FocusChipId; label: string }[] = [
-  { id: "deslinde", label: "Narrativa de deslinde" },
-  { id: "sustraccion", label: "Emoción por sustracción" },
-  { id: "ritmo", label: "Ritmo y cadencia" },
-  { id: "dialogo", label: "Diálogo y subtexto" },
+  { id: "deslinde", label: "Voz y deslinde" },
+  { id: "sustraccion", label: "Emoción y contención (E-1–E-30)" },
+  { id: "ritmo", label: "Ritmo y 7 pasadas" },
+  { id: "dialogo", label: "Español de Guatemala (G-1–G-10)" },
   { id: "norma_rae", label: "Norma RAE y calcos" },
 ];

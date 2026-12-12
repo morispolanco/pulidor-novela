@@ -87,6 +87,86 @@ interface PatternRule {
 
 const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
   {
+    regex: /\b(desgarrador|desgarradora|sobrecogedor|sobrecogedora|conmovedor|conmovedora|infinit(o|a)|inmens(o|a))\b/gi,
+    category: "Adjetivo que nombra la emoción (E-13)",
+    section: "Cap. 14.4 / E-13",
+    explanation:
+      "La regla E-13 prohíbe adjetivos que nombran o encarecen la emoción: sustituyen el hecho por su etiqueta. Bórralo y escribe el hecho físico que lo justificaba.",
+    suggestion: "Suprimir el adjetivo y mostrar un detalle verificable",
+  },
+  {
+    regex: /\b(tristemente|dolorosamente|amargamente|silenciosamente|lamentablemente|profundamente|absolutamente|increíblemente)\b/gi,
+    category: "Adverbio emocional o intensificador (E-14)",
+    section: "Cap. 14.4–14.5 / E-14",
+    explanation:
+      "Los adverbios que explican la emoción o intensifican en vacío debilitan la escena y delatan al narrador compadeciendo (E-8, E-14).",
+    suggestion: "Eliminar el adverbio y dejar el gesto o el hecho",
+  },
+  {
+    regex: /\b(no pudo evitar|sin poder contenerse|no pudo contener las lágrimas|se le escapó una lágrima|rompió en sollozos|se le partió el alma)\b/gi,
+    category: "Lágrima pedida (E-15)",
+    section: "Cap. 14.3 / E-15",
+    explanation:
+      "El llanto del personaje sustituye al del lector (Cap. 12.2). Reemplázalo por una acción menor con las manos (E-23) o por contención.",
+    suggestion: "Sustituir por un gesto físico contenido",
+  },
+  {
+    regex: /\b(y así comprendió que|fue entonces cuando|desde entonces supo que|al final lo único que importa|en definitiva|al final del día|lo cierto es que)\b/gi,
+    category: "Subrayado, moraleja o muletilla de cierre",
+    section: "Cap. 3.3 y 14.6",
+    explanation:
+      "La moraleja o la muletilla de cierre explica lo que la escena ya hizo (Cap. 13.12). Si el párrafo necesita que le avisen de que termina, aún no terminó.",
+    suggestion: "Cortar la explicación y cerrar en un gesto o un objeto",
+  },
+  {
+    regex: /\b(a nivel de|en base a|de cara a|en lo que respecta a|a mi juicio|en mi humilde opinión)\b/gi,
+    category: "Expresión que conviene evitar",
+    section: "Cap. 3.2–3.3",
+    explanation:
+      "Fórmula descartada en la voz del Manual v1.8. Prefiere preposiciones limpias («en», «con base en», «ante») o verbos en primera persona sobrios («creo», «me parece»).",
+    suggestion: "Sustituir por una fórmula directa y concreta",
+  },
+  {
+    regex: /\bcon esa\s+[a-záéíóúñ]+/gi,
+    category: "Tic personal: comparación con «esa»",
+    section: "Cap. 18.1",
+    explanation:
+      "Construcción de inventario personal (Cap. 18.1): no conviene pasar de dos por libro, y solo cuando añada un conocimiento que la escena no muestre por sí sola.",
+    suggestion: "Mostrar el rasgo en la escena sin clasificarlo por analogía",
+  },
+  {
+    regex: /\b(se\s+)?sinti[oó]\b/gi,
+    category: "Verbo «sentir» nombrando emoción",
+    section: "Cap. 18.2",
+    explanation:
+      "Comprueba que «sintió» no nombre ni resuma la emoción del personaje (Cap. 18.2). En la mitad de los casos funciona mejor lo que hace el cuerpo.",
+    suggestion: "Reemplazar por una reacción física o una acción de las manos",
+  },
+  {
+    regex: /\btodavía no sabía\b/gi,
+    category: "Aviso del futuro",
+    section: "Cap. 18.3 / E-9",
+    explanation:
+      "Los avisos anticipatorios del narrador se anulan si se repiten (máx. uno por libro, Cap. 18.3). Cuenta lo que hizo el personaje en vez de anunciar lo que vendrá.",
+    suggestion: "Suprimir el aviso y dejar que los hechos actúen",
+  },
+  {
+    regex: /\bcipotes?\b/gi,
+    category: "Léxico regional con riesgo fuera de contexto (G-7)",
+    section: "Cap. 4.2–4.3 / G-7",
+    explanation:
+      "El diccionario registra primero «cipote» como voz malsonante. En prosa pública conviene evitarla para no desviar la lectura fuera de Guatemala.",
+    suggestion: "patojo / muchacho",
+  },
+  {
+    regex: /(?:\.\.\.|…)/g,
+    category: "Puntos suspensivos (E-17)",
+    section: "Cap. 14.11 / E-17",
+    explanation:
+      "Regla E-17: nada de puntos suspensivos para dar pena o pedir emoción en el hueco. Si hace falta el silencio, usa punto o punto y aparte.",
+    suggestion: "Sustituir por punto seguido o punto y aparte",
+  },
+  {
     regex: /\bhonestidad\b/gi,
     category: "Preferencia léxica",
     section: "§3",
@@ -132,7 +212,7 @@ const LEXICAL_AND_STYLE_RULES: PatternRule[] = [
     category: "Fórmula burocrática",
     section: "§3",
     explanation:
-      "«No obstante» introduce tono administrativo en la narración. El conector limpio de la narrativa de deslinde es «pero».",
+      "«No obstante» introduce tono administrativo en la narración. El conector limpio en narración viva es «pero» (Cap. 3 y Apéndice C).",
     suggestion: "pero",
     replaceWith: (m) => (m[0] === "N" ? "Pero" : "pero"),
   },
@@ -576,7 +656,7 @@ function buildLocalBridgeScenes(
       label: "Escena puente de tensión y subtexto",
       text: sceneTwo,
       rationale:
-        "Refuerza la transición mediante gestos observables y distancia narrativa conforme al Manual v1.0.",
+        "Refuerza la transición mediante gestos observables y distancia narrativa conforme al Manual v1.8.",
     },
   ];
 }
@@ -652,7 +732,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
     const para = applyParaphraseVariant(cleaned);
     proposals.push({
       id: "local-parafrasis-1",
-      label: "Paráfrasis fiel al Manual v1.0",
+      label: "Paráfrasis fiel al Manual v1.8",
       text: para !== target ? para : cleaned,
       rationale:
         "Reformula la sintaxis y renueva piezas léxicas conservando intactos los hechos y la norma RAE.",
@@ -663,7 +743,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         label: "Paráfrasis directa depurada",
         text: cleaned,
         rationale:
-          "Mantiene el orden lógico original sustituyendo únicamente los giros ajenos a la narrativa de deslinde.",
+          "Mantiene el orden lógico original aplicando la economía verbal y la contención del Manual v1.8.",
       });
     }
   } else if (mode === "ampliacion") {
@@ -708,7 +788,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         label:
           mode === "lexico"
             ? "Depuración léxica y ortotipografía RAE"
-            : "Pulido fiel al Manual v1.0",
+            : "Pulido fiel al Manual v1.8",
         text: cleaned,
         rationale:
           "Corrige calcos, preferencias léxicas (§3 y §8), posesivos redundantes y signos ortotipográficos de la RAE (§6–§7) preservando la cadencia original.",
@@ -721,7 +801,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         label: "Corte sobrio por sustracción",
         text: subtracted,
         rationale:
-          "Aplica la economía de la narrativa de deslinde (§1–§2): elimina incisos explicativos y aligera el ritmo sin alterar el sentido.",
+          "Aplica la prueba de la tijera (Cap. 5.1) y la regla E-30: elimina incisos explicativos y deja sitio a la emoción sin alterar el sentido.",
       });
     }
 
@@ -755,8 +835,8 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
     mode === "escena"
       ? `${modeLead[mode]} Puedes editar cualquiera de los borradores antes de insertarlo entre ambos párrafos.${focusNote}`
       : findings.length > 0
-        ? `${modeLead[mode]} Se identificaron ${findings.length} hallazgo(s) conforme al Manual de estilo literario (v1.0). ${rhythm.bandSummary}${focusNote}`
-        : `${modeLead[mode]} El pasaje presenta buena limpieza normativa según las reglas automáticas del Manual v1.0. ${rhythm.bandSummary}${focusNote}`;
+        ? `${modeLead[mode]} Se identificaron ${findings.length} hallazgo(s) conforme al Manual de estilo de Moris Polanco (v1.8). ${rhythm.bandSummary}${focusNote}`
+        : `${modeLead[mode]} El pasaje presenta buena limpieza normativa según las reglas automáticas del Manual v1.8. ${rhythm.bandSummary}${focusNote}`;
 
   let answer: string | undefined;
   if (mode === "aclaracion") {
@@ -770,7 +850,7 @@ export function analyzeLocally(input: LocalAnalysisInput): AnalysisResponse {
         : "• No se detectaron infracciones normativas ni calcos obvios en el fragmento.";
     answer = `${
       q ? `Respecto a tu consulta («${q}»):\n\n` : ""
-    }Desde la estética de la narrativa de deslinde, conviene revisar primero qué sostiene la escena sin subrayados emocionales:\n${summaryPoints}\n\nPulso rítmico: ${rhythm.bandSummary}`;
+    }Desde el Manual v1.8 (La escritura que conmueve), conviene revisar primero qué sostiene la escena sin subrayados ni explicaciones:\n${summaryPoints}\n\nPulso rítmico: ${rhythm.bandSummary}`;
   }
 
   return {

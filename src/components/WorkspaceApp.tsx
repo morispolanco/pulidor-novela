@@ -96,6 +96,7 @@ export function WorkspaceApp() {
   const [workshopTab, setWorkshopTab] = useState<WorkshopTab>("consulta");
   const [inlineEditOpen, setInlineEditOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoSnapshot[]>([]);
   const [saveStatus, setSaveStatus] = useState<
     "saved" | "saving" | "dirty" | "error"
   >("saved");
@@ -130,6 +131,12 @@ export function WorkspaceApp() {
   const hydratedNovelIdRef = useRef<string | null>(null);
   const skipNextSaveRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastManualEditRef = useRef<{ key: string; at: number }>({
+    key: "",
+    at: 0,
+  });
+  const undoHandlerRef = useRef<() => void>(() => {});
+  const redoHandlerRef = useRef<() => void>(() => {});
 
   const wordCount = useMemo(() => countWords(paragraphs), [paragraphs]);
 
@@ -139,12 +146,25 @@ export function WorkspaceApp() {
   );
 
   const pushToast = useCallback(
-    (message: string, tone: ToastItem["tone"] = "info") => {
+    (
+      message: string,
+      tone: ToastItem["tone"] = "info",
+      action?: { label: string; onClick: () => void }
+    ) => {
       const id = makeId("toast");
-      setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        {
+          id,
+          message,
+          tone,
+          actionLabel: action?.label,
+          onAction: action?.onClick,
+        },
+      ]);
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
+      }, action ? 6000 : 4200);
     },
     []
   );
@@ -198,6 +218,8 @@ export function WorkspaceApp() {
       setSelectedParagraphIndices([]);
       setSceneBridge(null);
       setUndoStack([]);
+      setRedoStack([]);
+      lastManualEditRef.current = { key: "", at: 0 };
       setAnalysisResult(null);
       setInlineEditOpen(false);
       setSaveStatus("saved");
@@ -470,16 +492,7 @@ export function WorkspaceApp() {
 
     const insertAt = sceneBridge.firstIndex + 1;
 
-    setUndoStack((prev) => [
-      ...prev.slice(-39),
-      {
-        paragraphs: [...paragraphs],
-        highlights: [...highlights],
-        appliedCount,
-        activeHighlightId,
-        label: "Inserción de escena intermedia",
-      },
-    ]);
+    pushUndoSnapshot("Inserción de escena intermedia");
 
     const nextParagraphs = [
       ...paragraphs.slice(0, insertAt),
@@ -504,7 +517,8 @@ export function WorkspaceApp() {
     setAnalysisResult(null);
     pushToast(
       `Escena insertada entre los párrafos ${sceneBridge.firstIndex + 1} y ${sceneBridge.secondIndex + 1}.`,
-      "success"
+      "success",
+      { label: "Deshacer", onClick: () => undoHandlerRef.current() }
     );
   }
 
@@ -590,6 +604,42 @@ export function WorkspaceApp() {
     void runAnalysisForHighlight(target, mappedMode);
   }
 
+  function pushUndoSnapshot(label: string) {
+    lastManualEditRef.current = { key: "", at: 0 };
+    setUndoStack((prev) => [
+      ...prev.slice(-49),
+      {
+        title,
+        paragraphs: [...paragraphs],
+        highlights: [...highlights],
+        appliedCount,
+        activeHighlightId,
+        label,
+      },
+    ]);
+    setRedoStack([]);
+  }
+
+  function pushDebouncedUndoSnapshot(burstKey: string, label: string) {
+    const now = Date.now();
+    const last = lastManualEditRef.current;
+    if (last.key !== burstKey || now - last.at > 1200) {
+      setUndoStack((prev) => [
+        ...prev.slice(-49),
+        {
+          title,
+          paragraphs: [...paragraphs],
+          highlights: [...highlights],
+          appliedCount,
+          activeHighlightId,
+          label,
+        },
+      ]);
+      setRedoStack([]);
+    }
+    lastManualEditRef.current = { key: burstKey, at: now };
+  }
+
   function applySurgicalEdit(
     highlightId: string,
     replacementText: string,
@@ -603,35 +653,104 @@ export function WorkspaceApp() {
     );
     if (!result.changed) return;
 
-    setUndoStack((prev) => [
-      ...prev.slice(-39),
-      {
-        paragraphs: [...paragraphs],
-        highlights: [...highlights],
-        appliedCount,
-        activeHighlightId,
-        label,
-      },
-    ]);
+    pushUndoSnapshot(label);
 
     setParagraphs(result.nextParagraphs);
     setHighlights(result.nextHighlights);
     setAppliedCount((prev) => prev + 1);
-    pushToast(label, "success");
+    pushToast(label, "success", {
+      label: "Deshacer",
+      onClick: () => undoHandlerRef.current(),
+    });
   }
 
   function handleUndo() {
     if (undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
+    lastManualEditRef.current = { key: "", at: 0 };
     setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [
+      ...prev.slice(-49),
+      {
+        title,
+        paragraphs: [...paragraphs],
+        highlights: [...highlights],
+        appliedCount,
+        activeHighlightId,
+        label: last.label,
+      },
+    ]);
+    setTitle(last.title);
     setParagraphs(last.paragraphs);
     setHighlights(last.highlights);
     setAppliedCount(last.appliedCount);
     setActiveHighlightId(last.activeHighlightId);
     setSceneBridge(null);
     setSelectedParagraphIndices([]);
-    pushToast("Se deshizo el último cambio.", "info");
+    setInlineEditOpen(false);
+    pushToast(`Se deshizo: ${last.label}`, "info", {
+      label: "Rehacer",
+      onClick: () => redoHandlerRef.current(),
+    });
   }
+
+  function handleRedo() {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    lastManualEditRef.current = { key: "", at: 0 };
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [
+      ...prev.slice(-49),
+      {
+        title,
+        paragraphs: [...paragraphs],
+        highlights: [...highlights],
+        appliedCount,
+        activeHighlightId,
+        label: next.label,
+      },
+    ]);
+    setTitle(next.title);
+    setParagraphs(next.paragraphs);
+    setHighlights(next.highlights);
+    setAppliedCount(next.appliedCount);
+    setActiveHighlightId(next.activeHighlightId);
+    setSceneBridge(null);
+    setSelectedParagraphIndices([]);
+    setInlineEditOpen(false);
+    pushToast(`Se rehizo: ${next.label}`, "info", {
+      label: "Deshacer",
+      onClick: () => undoHandlerRef.current(),
+    });
+  }
+
+  undoHandlerRef.current = handleUndo;
+  redoHandlerRef.current = handleRedo;
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (isTextInput) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoHandlerRef.current();
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        redoHandlerRef.current();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   async function handleChangeModel(modelId: string) {
     setSelectedModel(modelId);
@@ -822,16 +941,7 @@ export function WorkspaceApp() {
       const raw = await file.text();
       const cleanName = file.name.replace(/\.(txt|md)$/i, "").trim();
       const parsedParagraphs = splitTextIntoParagraphs(raw);
-      setUndoStack((prev) => [
-        ...prev.slice(-39),
-        {
-          paragraphs: [...paragraphs],
-          highlights: [...highlights],
-          appliedCount,
-          activeHighlightId,
-          label: "Carga de archivo",
-        },
-      ]);
+      pushUndoSnapshot("Carga de archivo");
       if (cleanName) setTitle(cleanName);
       setParagraphs(parsedParagraphs);
       setHighlights([]);
@@ -851,16 +961,7 @@ export function WorkspaceApp() {
 
   function handlePasteText(rawText: string, mode: "replace" | "append") {
     const incoming = splitTextIntoParagraphs(rawText);
-    setUndoStack((prev) => [
-      ...prev.slice(-39),
-      {
-        paragraphs: [...paragraphs],
-        highlights: [...highlights],
-        appliedCount,
-        activeHighlightId,
-        label: "Pegado de texto",
-      },
-    ]);
+    pushUndoSnapshot("Pegado de texto");
 
     if (mode === "replace") {
       setParagraphs(incoming);
@@ -885,16 +986,7 @@ export function WorkspaceApp() {
       confirmLabel: "Cargar ejemplo",
       onConfirm: () => {
         const sample = buildSampleNovelPayload();
-        setUndoStack((prev) => [
-          ...prev.slice(-39),
-          {
-            paragraphs: [...paragraphs],
-            highlights: [...highlights],
-            appliedCount,
-            activeHighlightId,
-            label: "Carga de novela de muestra",
-          },
-        ]);
+        pushUndoSnapshot("Carga de novela de muestra");
         setTitle(sample.title);
         setParagraphs(sample.paragraphs);
         setHighlights([]);
@@ -945,16 +1037,7 @@ export function WorkspaceApp() {
       description: `Se restaurará «${version.note || version.title}» (${version.word_count} palabras). Ninguna otra versión del historial se eliminará y podrás deshacer este cambio.`,
       confirmLabel: "Restaurar versión",
       onConfirm: () => {
-        setUndoStack((prev) => [
-          ...prev.slice(-39),
-          {
-            paragraphs: [...paragraphs],
-            highlights: [...highlights],
-            appliedCount,
-            activeHighlightId,
-            label: "Restauración de versión",
-          },
-        ]);
+        pushUndoSnapshot("Restauración de versión");
         setTitle(version.title);
         setParagraphs(
           Array.isArray(version.paragraphs_json) &&
@@ -1018,7 +1101,7 @@ export function WorkspaceApp() {
   function handleExportJson() {
     const payload = {
       app: "Pulidor de novela",
-      manualVersion: "v1.0 · Narrativa de deslinde",
+      manualVersion: "v1.8 · La escritura que conmueve",
       exportedAt: new Date().toISOString(),
       title,
       paragraphs,
@@ -1093,10 +1176,17 @@ export function WorkspaceApp() {
           wordCount={wordCount}
           appliedCount={appliedCount}
           undoCount={undoStack.length}
+          redoCount={redoStack.length}
+          lastUndoLabel={undoStack[undoStack.length - 1]?.label}
+          lastRedoLabel={redoStack[redoStack.length - 1]?.label}
           editorMode={editorMode}
-          onChangeTitle={setTitle}
+          onChangeTitle={(nextTitle) => {
+            pushDebouncedUndoSnapshot("title", "Edición del título");
+            setTitle(nextTitle);
+          }}
           onChangeEditorMode={setEditorMode}
           onUndo={handleUndo}
+          onRedo={handleRedo}
           onLoadSample={handleLoadSample}
           onSelectHighlight={(h) => {
             setSceneBridge(null);
@@ -1115,6 +1205,10 @@ export function WorkspaceApp() {
           }}
           onProposeSceneBetween={handleProposeSceneBetween}
           onUpdateParagraph={(idx, nextText) => {
+            pushDebouncedUndoSnapshot(
+              `para-${idx}`,
+              `Edición del párrafo ${idx + 1}`
+            );
             setParagraphs((prev) => {
               const next = [...prev];
               next[idx] = nextText;
@@ -1124,8 +1218,12 @@ export function WorkspaceApp() {
               prev.filter((h) => h.paragraphIndex !== idx)
             );
           }}
-          onAddParagraph={() => setParagraphs((prev) => [...prev, ""])}
+          onAddParagraph={() => {
+            pushUndoSnapshot("Nuevo párrafo añadido");
+            setParagraphs((prev) => [...prev, ""]);
+          }}
           onDeleteParagraph={(idx) => {
+            pushUndoSnapshot(`Eliminación del párrafo ${idx + 1}`);
             setParagraphs((prev) => prev.filter((_, i) => i !== idx));
             setHighlights((prev) =>
               prev
@@ -1136,6 +1234,10 @@ export function WorkspaceApp() {
                     : h
                 )
             );
+            pushToast(`Párrafo ${idx + 1} eliminado.`, "info", {
+              label: "Deshacer",
+              onClick: () => undoHandlerRef.current(),
+            });
           }}
           onFocusParagraph={(idx) => setLastParagraphIndex(idx)}
         />
@@ -1160,11 +1262,16 @@ export function WorkspaceApp() {
             setInlineEditOpen(false);
           }}
           onDeleteHighlight={(id) => {
+            pushUndoSnapshot("Eliminación de subrayado");
             setHighlights((prev) => prev.filter((h) => h.id !== id));
             if (activeHighlightId === id) {
               setActiveHighlightId(null);
               setAnalysisResult(null);
             }
+            pushToast("Subrayado eliminado.", "info", {
+              label: "Deshacer",
+              onClick: () => undoHandlerRef.current(),
+            });
           }}
           inlineEditOpen={inlineEditOpen}
           onSetInlineEditOpen={setInlineEditOpen}

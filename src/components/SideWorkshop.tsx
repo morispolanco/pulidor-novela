@@ -472,7 +472,7 @@ export function SideWorkshop({
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       {isSceneMode
                         ? "Redactando escena intermedia…"
-                        : "Analizando según el Manual v1.0…"}
+                        : "Analizando según el Manual v1.8…"}
                     </>
                   ) : (
                     <>
@@ -497,7 +497,7 @@ export function SideWorkshop({
                         <Cpu className="h-3 w-3 text-violeta" />
                         {analysisResult.source === "openrouter"
                           ? analysisResult.model
-                          : "Motor local v1.0"}
+                          : "Motor local v1.8"}
                       </span>
                     </div>
 

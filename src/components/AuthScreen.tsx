@@ -67,14 +67,14 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   Pulidor de novela
                 </h1>
                 <span className="inline-block rounded-full border border-violeta/25 bg-violeta/10 px-2 py-0.5 text-[11px] font-medium text-violeta">
-                  Manual v1.0 · Deslinde
+                  Manual v1.8 · Conmover
                 </span>
               </div>
             </div>
 
             <p className="manuscript-serif mt-6 text-base leading-relaxed text-tinta/85">
               Un taller editorial pensado para escritores de ficción que corrigen
-              frase por frase bajo la estética de la «narrativa de deslinde» y la
+              frase por frase bajo el Manual de estilo v1.8 («La escritura que conmueve») y la
               norma panhispánica de la RAE.
             </p>
 

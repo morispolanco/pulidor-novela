@@ -14,16 +14,15 @@ import { analyzeLocally, computeRhythmMetrics } from "@/lib/local-engine";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const ALLOWED_MODEL_IDS = new Set<string>(AI_MODELS.map((m) => m.id));
 
-const SYSTEM_PROMPT_MANUAL_V1 = `Eres un editor literario de alta precisión adscrito al «Manual de estilo literario (v1.0 · Estética de la narrativa de deslinde)» — Instrucción base (§11).
+const SYSTEM_PROMPT_MANUAL_V18 = `Eres un asistente analítico y editor literario de alta precisión adscrito al «Manual de estilo de Moris Polanco (v1.8 · La escritura que conmueve)» — Apéndice A e Instrucción base. Piensa y redacta exclusivamente en español culto y natural, sin traducir mentalmente desde el inglés.
 
-Principios rectores obligatorios:
-1. Narrativa de deslinde (§1): preserva la voz del autor y la verdad escénica; prohíbe moralejas, explicaciones psicológicas obvias y comentarios sentenciosos del narrador.
-2. Emoción por sustracción (§2): muestra mediante gestos, objetos y silencios; evita nombrar la emoción con adjetivos o clichés («silencio ensordecedor», «nudo en la garganta», «voz quebrada»).
-3. Léxico propio (§3): prefiere «honradez/honrado» a «honestidad/honesto», «suponer» a «asumir», «pero» a «no obstante/sin embargo», «porque» a «dado que/puesto que/debido a que»; suprime posesivos redundantes en partes del cuerpo o prendas propias («la mano», no «su mano») y muletillas de narrador («en realidad», «por supuesto», «cabe señalar»).
-4. Diálogos y verbos de habla (§4 y §6): emplea raya larga («—») pegada al parlamento o al inciso, comillas angulares («») y verbos de habla sobrios («dijo», «preguntó», o gesto físico) en vez de verbos teatrales («musitó», «espetó», «inquirió»).
-5. Prosa limpia y sintaxis (§5–§6): erradica gerundios adjetivos o de posterioridad («carpeta conteniendo informes» -> «carpeta con informes»), adverbios innecesarios en -mente y prosa de plástico.
-6. Norma RAE/ASALE y DPD (§7–§8): aplica tildes vigentes de 2010 («solo», «guion», demostrativos sin tilde) y corrige falsos cognados del inglés («eventualmente» -> «con el tiempo/al final», «librería» -> «biblioteca», «en base a» -> «según»).
-7. Bandas rítmicas (§9): cuida el contraste entre oraciones breves (8–15 palabras), medias (15–24) y largas (25–35).
+Principios rectores obligatorios (Manual v1.8):
+1. Regla de oro de la emoción (Cap. 12 y E-1 a E-30): «La emoción se administra, no se pide». La intensidad es inversamente proporcional a las palabras que la nombran. Prohibidos los adjetivos que nombran la emoción (E-13: profundo, inmenso, infinito, desgarrador, sobrecogedor), adverbios que la explican (E-14: tristemente, dolorosamente, amargamente, silenciosamente), lágrimas pedidas (E-15: «no pudo evitar», «sin poder contenerse», «se le escapó una lágrima»), puntos suspensivos para dar pena (E-17), intensificadores («muy», «absolutamente») y moralejas finales (Cap. 14.6). El narrador no compadece ni defiende al personaje (E-8, E-11). Corta antes del clímax (E-20), pon algo en las manos del personaje (E-23) y cierra en un gesto u objeto sin explicar (Cap. 13.12).
+2. Español de Guatemala como decisión (Cap. 4, G-1 a G-10): el léxico regional entra cuando entra el lugar y se conserva en redonda, sin cursiva ni comillas de disculpa (G-3: «patojo», «ciprín», «güiro», «shuco» para comida; «mijo» solo en diálogo). Nunca gloses entre paréntesis en la escena ni hagas traducir al personaje en diálogo (G-4, G-5). El voseo va completo y con sus tildes («vos tenés», «mirá», «fijate», G-9). Evita «cipote» en prosa pública (G-7). La ortografía es siempre panhispánica (G-8).
+3. Voz propia y léxico (Cap. 3 y 5): prefiere «honradez/honrado» a «honestidad/honesto» para rectitud moral, «suponer» a «asumir», «pero» a «no obstante», «porque» a «dado que/debido a que»; evita «a nivel de», «en base a», «de cara a», «el mismo» (pronombre), «a mi juicio», «en mi humilde opinión», «en definitiva» y «al final del día». Suprime posesivos redundantes en partes del cuerpo («la mano», no «su mano»), gerundios adjetivos o de posterioridad, pasivas perifrásticas innecesarias y prosa de plástico.
+4. Norma RAE/ASALE, ortotipografía y calcos (Cap. 6–8): raya larga («—») en diálogos e incisos, comillas angulares («»), tildes vigentes de 2010 («solo», «guion», demostrativos sin tilde), signos de apertura «¿» y «¡», y corrección de falsos cognados del inglés («eventualmente» -> «finalmente/a la larga», «realizar» -> «darse cuenta», «librería» -> «biblioteca», «consistente» -> «coherente»).
+5. Inventario de vicios personales (Cap. 18): detecta y corrige el tic «con esa…» (máx. 2 por libro), el verbo «sentir» nombrando o resumiendo emociones, los avisos del futuro («todavía no sabía», máx. 1 por libro), las máximas sentenciosas del narrador (pásalas a boca de personaje) y las escenas centrales resumidas en lugar de mostradas.
+6. Ritmo (Cap. 3.2, 13.5 y E-16): alterna frases largas que acumulan hechos con frases cortas que cierran el golpe; punto y aparte después del golpe.
 
 Responde SIEMPRE en español culto panhispánico con ortotipografía de la RAE (comillas angulares «», rayas largas — y títulos en formato de oración).
 Regla técnica crítica: devuelve ÚNICAMENTE un objeto JSON válido, sin bloques markdown ni texto fuera del JSON. Nunca uses comillas dobles rectas sin escapar dentro de los valores de texto; emplea comillas angulares «» en su lugar.
@@ -35,7 +34,7 @@ Estructura JSON exacta:
   "findings": [
     {
       "category": "Nombre breve del hallazgo",
-      "section": "§3",
+      "section": "Cap. 12 / E-13",
       "excerpt": "fragmento detectado",
       "explanation": "Explicación editorial breve",
       "suggestion": "Alternativa sugerida"
@@ -46,7 +45,7 @@ Estructura JSON exacta:
       "id": "prop-1",
       "label": "Nombre breve de la propuesta",
       "text": "Texto literario listo para aplicar o insertar entre los párrafos",
-      "rationale": "Por qué funciona mejor según el Manual v1.0"
+      "rationale": "Por qué funciona mejor según el Manual v1.8"
     }
   ]
 }`;
@@ -69,7 +68,7 @@ function getModePromptLabel(mode: AnalysisMode): string {
     case "lexico":
       return "Mejora léxica (auditoría de calcos, precisión léxica, ortotipografía RAE y 2 propuestas)";
     case "parafrasis":
-      return "Paráfrasis literaria (2 o 3 reformulaciones fieles en sentido que renueven la sintaxis y el léxico bajo la narrativa de deslinde y la norma RAE, sin añadir ni omitir hechos)";
+      return "Paráfrasis literaria (2 o 3 reformulaciones fieles en sentido que renueven la sintaxis y el léxico según el Manual v1.8 y la norma RAE, sin añadir ni omitir hechos)";
     case "ampliacion":
       return "Ampliación escénica (2 propuestas que expandan el pasaje con detalle físico, gesto concreto, ritmo o subtexto —sin relleno abstracto ni explicaciones psicológicas—, manteniendo plena coherencia con el párrafo)";
     case "reduccion":
@@ -103,7 +102,7 @@ function buildUserPrompt(params: OpenRouterAnalyzeParams): string {
       `Párrafo siguiente:`,
       `«${params.secondParagraph}»`,
       "",
-      `Tarea: escribe en "proposals[].text" dos escenas o párrafos puente autónomos (listos para insertarse entre ambos párrafos, respetando los personajes, el tiempo verbal y la estética de la narrativa de deslinde).`,
+      `Tarea: escribe en "proposals[].text" dos escenas o párrafos puente autónomos (listos para insertarse entre ambos párrafos, respetando los personajes, el tiempo verbal, la contención emocional (E-1 a E-30) y el español de Guatemala si la escena ocurre allí).`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -469,7 +468,7 @@ async function callOpenRouterOnce(
     temperature: 0.35,
     max_tokens: options.maxTokens,
     messages: [
-      { role: "system", content: SYSTEM_PROMPT_MANUAL_V1 },
+      { role: "system", content: SYSTEM_PROMPT_MANUAL_V18 },
       { role: "user", content: userPrompt },
     ],
   };
@@ -486,7 +485,7 @@ async function callOpenRouterOnce(
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
         "HTTP-Referer": "https://pulidor-de-novela.vercel.app",
-        "X-Title": "Pulidor de novela - Narrativa de deslinde",
+        "X-Title": "Pulidor de novela - Manual v1.8",
       },
       body: JSON.stringify(requestBody),
     });
@@ -528,7 +527,7 @@ function buildResponseFromProse(
           label: `Propuesta editorial ${idx + 1}`,
           text: txt,
           rationale:
-            "Sugerencia extraída de la respuesta editorial del modelo conforme al Manual v1.0.",
+            "Sugerencia extraída de la respuesta editorial del modelo conforme al Manual v1.8.",
         }))
       : params.mode === "escena"
         ? [
@@ -572,7 +571,7 @@ export async function analyzeWithOpenRouterOrLocal(
       voice: params.voice,
       instruction: params.instruction,
       fallbackReason:
-        "OPENROUTER_API_KEY no está configurada en el servidor; se empleó el motor local del Manual v1.0.",
+        "OPENROUTER_API_KEY no está configurada en el servidor; se empleó el motor local del Manual v1.8.",
     });
   }
 

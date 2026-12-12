@@ -47,7 +47,7 @@ export function exportManuscriptToVectorPdf(
   doc.setFontSize(10.5);
   const metaParts = [
     authorName ? `Autor: ${authorName}` : null,
-    "Pulidor de novela · Manual v1.0 (Narrativa de deslinde)",
+    "Pulidor de novela · Manual de estilo de Moris Polanco (v1.8)",
   ].filter(Boolean);
   doc.text(metaParts.join(" — "), MARGIN, y);
   y += 14;

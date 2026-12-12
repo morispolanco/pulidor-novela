@@ -42,6 +42,18 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           >
             <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
             <p className="flex-1 leading-snug">{toast.message}</p>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.onAction?.();
+                  onDismiss(toast.id);
+                }}
+                className="shrink-0 rounded-md border border-tinta/20 bg-white/80 px-2 py-0.5 text-xs font-semibold text-tinta transition hover:bg-white"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
